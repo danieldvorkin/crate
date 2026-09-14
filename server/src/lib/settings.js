@@ -34,6 +34,7 @@ export const DEFAULTS = Object.freeze({
   sponsorBlock: false,
   officialApi: null, // null = auto (official when config has its own credentials)
   cookieFile: '', // Netscape cookies.txt from a YouTube Music Premium session → 256k sources
+  proxy: process.env.CRATE_PROXY || '', // routes yt-dlp (YouTube) traffic; residential IPs pass the bot check
   lastFolder: '',
 });
 
@@ -93,6 +94,12 @@ export function updateSettings(patch) {
     else if (!fs.existsSync(file) || !fs.statSync(file).isFile()) errors.cookieFile = 'No file at that path.';
     else next.cookieFile = path.resolve(file);
   }
+  if (patch.proxy !== undefined) {
+    const value = String(patch.proxy).trim();
+    if (!value) next.proxy = '';
+    else if (!/^(https?|socks4a?|socks5h?):\/\/\S+$/i.test(value)) errors.proxy = 'Use a full URL like http://user:pass@host:port or socks5://host:port.';
+    else next.proxy = value;
+  }
   if (patch.lastFolder !== undefined) next.lastFolder = String(patch.lastFolder);
 
   if (Object.keys(errors).length) {
@@ -130,5 +137,7 @@ export function toDownloaderSettings(settings, destinationDir) {
   };
   if (!settings.lyrics) s.lyrics_providers = [];
   if (settings.cookieFile) s.cookie_file = settings.cookieFile;
+  // spotdl's own `proxy` only covers lyrics requests; yt-dlp needs it as an argument.
+  if (settings.proxy) s.yt_dlp_args = `--proxy ${JSON.stringify(settings.proxy)}`;
   return s;
 }

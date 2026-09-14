@@ -13,14 +13,18 @@ export default function Settings() {
   const { settings, engine, formats, bitrates, updateSettings, refreshStatus, refreshFolders, toast, hosted } = useApp();
   const [libraryDir, setLibraryDir] = useState('');
   const [cookiesBusy, setCookiesBusy] = useState(false);
+  const [proxy, setProxy] = useState('');
   const fileRef = useRef(null);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
-    if (settings) setLibraryDir(settings.libraryDir);
-  }, [settings?.libraryDir]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (settings) {
+      setLibraryDir(settings.libraryDir);
+      setProxy(settings.proxy || '');
+    }
+  }, [settings?.libraryDir, settings?.proxy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!settings) return <main className="page" aria-busy="true" />;
 
@@ -180,8 +184,40 @@ export default function Settings() {
               )}
             </div>
             <div className="field__hint">
-              In Chrome, install “Get cookies.txt LOCALLY”, open music.youtube.com while signed in, export, and upload the file here. It’s your login — the server stores it privately and only yt-dlp reads it.
+              Export from a <strong>private window</strong>: open one, sign in to youtube.com, go to music.youtube.com, export with the “Get cookies.txt LOCALLY” extension, then close the window without
+              signing out. Cookies taken from a normal tab get rotated by the browser and stop working within hours. It’s your login — the server stores it privately and only yt-dlp reads it.
             </div>
+          </div>
+        </div>
+
+        <div className="settings-grid">
+          <div className="settings-grid__label">
+            Proxy for YouTube
+            <p>Route the audio downloads through another IP address. A residential proxy makes a cloud server look like a home connection.</p>
+          </div>
+          <div className="settings-grid__control">
+            <form
+              className="settings-grid__row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                save({ proxy }, proxy.trim() ? 'Proxy set' : 'Proxy cleared');
+              }}
+            >
+              <input
+                className="input input--mono"
+                value={proxy}
+                onChange={(e) => setProxy(e.target.value)}
+                placeholder="http://user:pass@host:port  or  socks5://host:port"
+                spellCheck={false}
+                autoComplete="off"
+                aria-label="Proxy URL"
+              />
+              <button className="btn btn--secondary" type="submit" disabled={saving || proxy === (settings.proxy || '')}>
+                Save
+              </button>
+            </form>
+            {errors.proxy && <div className="field__error">{errors.proxy}</div>}
+            <div className="field__hint">Only the YouTube download goes through it; Spotify lookups and the web app itself don’t. Leave empty when running at home.</div>
           </div>
         </div>
 
