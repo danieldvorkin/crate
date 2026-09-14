@@ -6,6 +6,7 @@ import { FolderPicker } from '../components/FolderPicker.jsx';
 import { Icon } from '../components/Icons.jsx';
 import { TrackRow } from '../components/TrackRow.jsx';
 import { artists, longDuration, plural } from '../lib/format.js';
+import { clearUnpinned, forget, remember, togglePin, useRecentSearches } from '../lib/recent.js';
 import { useApp } from '../store/app.jsx';
 import { useJobs } from '../store/jobs.jsx';
 
@@ -42,8 +43,18 @@ export default function Search() {
         if (res.mode === 'resolved') {
           setSelected(new Set(res.songs.map((s) => s.url)));
           setState({ mode: 'resolved', source: res.source, songs: res.songs });
+          remember({
+            id: res.source.url,
+            kind: res.source.kind,
+            label: res.source.name,
+            sub: res.source.owner || artists(res.source.artists) || `${res.songs.length} tracks`,
+            cover: res.source.cover || null,
+          });
         } else {
           setState({ mode: 'search', ...res });
+          if (res.tracks?.length || res.albums?.length) {
+            remember({ id: `q:${q.toLowerCase()}`, kind: 'search', label: q, sub: `${(res.tracks || []).length + (res.albums || []).length} results` });
+          }
         }
       })
       .catch((err) => {
@@ -254,8 +265,65 @@ export default function Search() {
         </section>
       )}
 
-      {state.mode === 'idle' && <IdleHint />}
+      {state.mode === 'idle' && <Recent onOpen={(entry) => setParams({ q: entry.kind === 'search' ? entry.label : entry.id })} />}
     </main>
+  );
+}
+
+const KIND_TAG = { search: 'search', track: 'track', album: 'album', playlist: 'playlist', artist: 'artist' };
+
+function Recent({ onOpen }) {
+  const recent = useRecentSearches();
+  if (!recent.length) return <IdleHint />;
+
+  const pinnedCount = recent.filter((e) => e.pinned).length;
+
+  return (
+    <section aria-label="Recent searches">
+      <div className="section-label">
+        <h2 className="display">Recent</h2>
+        <span className="mono">{recent.length}</span>
+        {recent.length > pinnedCount && (
+          <button className="btn btn--ghost btn--sm" style={{ marginLeft: 'auto' }} onClick={clearUnpinned}>
+            Clear unpinned
+          </button>
+        )}
+      </div>
+      <div className="recent-grid">
+        {recent.map((entry) => (
+          <div key={entry.id} className={`recent-card ${entry.pinned ? 'recent-card--pinned' : ''}`}>
+            <button className="recent-card__open" onClick={() => onOpen(entry)} title={`Search again: ${entry.label}`}>
+              {entry.kind === 'search' ? (
+                <span className="recent-card__glyph">
+                  <Icon.Search />
+                </span>
+              ) : (
+                <Disc src={entry.cover} size="sm" />
+              )}
+              <span className="recent-card__body">
+                <span className="recent-card__label">{entry.label}</span>
+                <span className="recent-card__sub">
+                  <span className="recent-card__kind">{KIND_TAG[entry.kind] || entry.kind}</span>
+                  {entry.sub ? ` · ${entry.sub}` : ''}
+                </span>
+              </span>
+            </button>
+            <button
+              className={`recent-card__pin ${entry.pinned ? 'is-pinned' : ''}`}
+              onClick={() => togglePin(entry.id)}
+              aria-pressed={entry.pinned}
+              title={entry.pinned ? 'Unpin' : 'Pin to keep'}
+              aria-label={entry.pinned ? `Unpin ${entry.label}` : `Pin ${entry.label}`}
+            >
+              {entry.pinned ? <Icon.PinFilled /> : <Icon.Pin />}
+            </button>
+            <button className="recent-card__remove" onClick={() => forget(entry.id)} title="Remove" aria-label={`Remove ${entry.label}`}>
+              <Icon.X />
+            </button>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

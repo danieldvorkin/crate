@@ -11,7 +11,7 @@ let engineStatus = null;
  * events once the process exits (rejects on a non-zero exit with the
  * worker's own error message when it produced one).
  */
-export function runWorker(args, { python = resolvedPython, stdin, onEvent, logLevel = 'INFO' } = {}) {
+export function runWorker(args, { python = resolvedPython, stdin, onEvent, logLevel = 'INFO', timeoutMs = 0 } = {}) {
   if (!python) throw new Error('No Python with spotdl found. Set SPOTDL_PYTHON or create ~/spotdl_venv.');
 
   const child = spawn(python, [WORKER, '--log-level', logLevel, ...args], {
@@ -22,6 +22,18 @@ export function runWorker(args, { python = resolvedPython, stdin, onEvent, logLe
   const events = [];
   let stderr = '';
   let workerError = null;
+  let timedOut = false;
+
+  // Some code paths (spotdl's free client, a stalled network call) can hang
+  // with no timeout of their own. A watchdog kills the process so an HTTP
+  // request can never spin forever.
+  const watchdog = timeoutMs
+    ? setTimeout(() => {
+        timedOut = true;
+        child.kill('SIGTERM');
+        setTimeout(() => child.kill('SIGKILL'), 3000).unref?.();
+      }, timeoutMs)
+    : null;
 
   const rl = readline.createInterface({ input: child.stdout });
   rl.on('line', (line) => {
@@ -50,9 +62,19 @@ export function runWorker(args, { python = resolvedPython, stdin, onEvent, logLe
   }
 
   const done = new Promise((resolve, reject) => {
-    child.on('error', (err) => reject(new Error(`Couldn't start Python (${python}): ${err.message}`)));
+    child.on('error', (err) => {
+      clearTimeout(watchdog);
+      reject(new Error(`Couldn't start Python (${python}): ${err.message}`));
+    });
     child.on('close', (code, signal) => {
+      clearTimeout(watchdog);
       rl.close();
+      if (timedOut) {
+        const err = new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s. YouTube or Spotify may be slow or blocking this server.`);
+        err.timeout = true;
+        err.events = events;
+        return reject(err);
+      }
       if (code === 0) return resolve(events);
       const err = new Error(
         workerError?.message ||

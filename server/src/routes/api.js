@@ -13,10 +13,22 @@ const router = Router();
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+const HAS_SPOTIFY_CREDS = Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
+
+/**
+ * Which Spotify client the worker should use. The free client scrapes the web
+ * and hangs on datacenter IPs, so whenever we have real API credentials we
+ * force the official API rather than risk that fallback.
+ */
 function officialFlag() {
   const { officialApi } = getSettings();
-  return officialApi === null ? [] : ['--official', String(officialApi)];
+  if (officialApi === true || (officialApi === null && HAS_SPOTIFY_CREDS)) return ['--official', 'true'];
+  if (officialApi === false) return ['--official', 'false'];
+  return [];
 }
+
+const SEARCH_TIMEOUT_MS = 45_000;
+const RESOLVE_TIMEOUT_MS = 180_000; // big playlists legitimately take a while
 
 // ------------------------------------------------------------- health & auth
 
@@ -58,11 +70,11 @@ router.get(
     const uri = q.match(SPOTIFY_URI);
     const url = uri ? `https://open.spotify.com/${uri[1]}/${uri[2]}` : q.match(SPOTIFY_URL)?.[0];
     if (url) {
-      const result = await workerResult([...officialFlag(), 'resolve', '--url', `https://${url.replace(/^https?:\/\//, '')}`], 'resolved');
+      const result = await workerResult([...officialFlag(), 'resolve', '--url', `https://${url.replace(/^https?:\/\//, '')}`], 'resolved', { timeoutMs: RESOLVE_TIMEOUT_MS });
       return res.json({ mode: 'resolved', source: result.source, songs: result.songs });
     }
 
-    const result = await workerResult([...officialFlag(), 'search', '--query', q, '--limit', '8'], 'results');
+    const result = await workerResult([...officialFlag(), 'search', '--query', q, '--limit', '8'], 'results', { timeoutMs: SEARCH_TIMEOUT_MS });
     res.json({ mode: 'search', query: q, official: result.official, tracks: result.tracks, albums: result.albums, playlists: result.playlists });
   }),
 );
@@ -72,7 +84,7 @@ router.get(
   wrap(async (req, res) => {
     const url = String(req.query.url || '').trim();
     if (!SPOTIFY_URL.test(url)) return res.status(400).json({ error: 'That isn’t a Spotify link.' });
-    const result = await workerResult([...officialFlag(), 'resolve', '--url', url], 'resolved');
+    const result = await workerResult([...officialFlag(), 'resolve', '--url', url], 'resolved', { timeoutMs: RESOLVE_TIMEOUT_MS });
     res.json({ source: result.source, songs: result.songs });
   }),
 );

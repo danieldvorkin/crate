@@ -38,6 +38,17 @@
 
 ## Run it on your Mac
 
+You need **Node 20+**, **Python 3.9+**, and **ffmpeg** (`brew install ffmpeg`) on the machine. Then, one time, give Crate a Python environment with spotdl in it:
+
+```bash
+python3 -m venv ~/spotdl_venv
+~/spotdl_venv/bin/pip install spotdl
+```
+
+Crate finds that venv automatically (it also checks `~/spotdl_venv_312`, `~/.venv/spotdl`, pipx, then plain `python3`) — point it elsewhere with `SPOTDL_PYTHON=/path/to/python` if you keep spotdl somewhere else. Settings → Engine shows exactly what Crate found and what's missing, so you always know what to fix.
+
+Now clone and run:
+
 ```bash
 git clone https://github.com/danieldvorkin/crate && cd crate
 npm install
@@ -46,12 +57,7 @@ npm run dev
 
 Open <http://localhost:4545>. Downloads land in `~/SetTracks` if it exists, otherwise `~/Music/Crate` — change it in Settings.
 
-You need:
-
-- **Node 20+**
-- **A Python environment with spotdl.** Crate looks in `~/spotdl_venv`, `~/spotdl_venv_312`, `~/.venv/spotdl`, pipx, then `python3`. Point it elsewhere with `SPOTDL_PYTHON=/path/to/python`.
-- **ffmpeg** — `brew install ffmpeg`
-- **Deno** — YouTube requires a JS runtime now. Settings → Engine → *Install Deno* drops it into `~/.spotdl/`.
+YouTube also needs a JS runtime — no terminal required, just **Settings → Engine → Install Deno** from inside the app.
 
 Spotify credentials and anything else spotdl supports are read from `~/.spotdl/config.json`. With your own client ID and secret in there, search returns albums and playlists; with spotdl's built-in credentials, tracks only. Links always work.
 

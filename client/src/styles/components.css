@@ -1069,6 +1069,129 @@
 }
 
 /* ===========================================================================
+   Recent searches — a shelf of cards you can pin
+   =========================================================================== */
+
+.recent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+.recent-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  background: var(--label);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  transition: border-color var(--fast), box-shadow var(--fast), transform var(--fast);
+}
+.recent-card:hover {
+  border-color: var(--ink-3);
+  box-shadow: var(--shadow-sm);
+}
+.recent-card--pinned {
+  border-color: var(--stamp-tint-2);
+  background: linear-gradient(var(--label), var(--label)) padding-box, var(--stamp-tint) border-box;
+}
+.recent-card__open {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  text-align: left;
+}
+.recent-card__glyph {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  flex: none;
+}
+.recent-card__glyph svg {
+  width: 15px;
+  height: 15px;
+}
+.recent-card__body {
+  min-width: 0;
+}
+.recent-card__label {
+  display: block;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recent-card__sub {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recent-card__kind {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.recent-card__pin,
+.recent-card__remove {
+  width: 34px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  color: var(--ink-3);
+  transition: color var(--fast), background var(--fast);
+  flex: none;
+}
+.recent-card__pin svg,
+.recent-card__remove svg {
+  width: 16px;
+  height: 16px;
+}
+.recent-card__pin:hover {
+  color: var(--stamp);
+  background: var(--paper);
+}
+.recent-card__pin.is-pinned {
+  color: var(--stamp);
+}
+.recent-card__remove {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  opacity: 0;
+}
+.recent-card:hover .recent-card__remove,
+.recent-card:focus-within .recent-card__remove {
+  opacity: 1;
+}
+.recent-card__remove:hover {
+  color: var(--err);
+  background: var(--err-tint);
+}
+/* the pin stays visible when pinned even without hover */
+.recent-card--pinned .recent-card__remove {
+  opacity: 0;
+}
+
+@media (max-width: 620px) {
+  .recent-grid {
+    grid-template-columns: 1fr;
+  }
+  .recent-card__remove {
+    opacity: 1;
+  }
+}
+
+/* ===========================================================================
    Library
    =========================================================================== */
 

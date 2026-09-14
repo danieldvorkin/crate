@@ -78,4 +78,24 @@ export const Icon = {
       <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.5 1.5M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.5-1.5" />
     </svg>
   ),
+  // A record spindle pin: an outline ring for unpinned, filled for pinned.
+  Pin: (p) => (
+    <svg {...base} {...p}>
+      <circle cx="12" cy="9" r="4" />
+      <path d="M12 13v7" />
+    </svg>
+  ),
+  PinFilled: (p) => (
+    <svg {...base} {...p}>
+      <circle cx="12" cy="9" r="4" fill="currentColor" />
+      <circle cx="12" cy="9" r="1.4" fill="var(--label, #fff)" stroke="none" />
+      <path d="M12 13v7" />
+    </svg>
+  ),
+  Clock: (p) => (
+    <svg {...base} {...p}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  ),
 };
