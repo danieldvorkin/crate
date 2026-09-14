@@ -192,8 +192,8 @@ export default function Settings() {
 
         <div className="settings-grid">
           <div className="settings-grid__label">
-            Proxy for YouTube
-            <p>Route the audio downloads through another IP address. A residential proxy makes a cloud server look like a home connection.</p>
+            Proxy for YouTube <span className="muted" style={{ fontWeight: 400 }}>· optional</span>
+            <p>Leave this empty. It’s only a fallback if the cookies file ever stops working — a residential proxy URL would route downloads through a home-type IP instead.</p>
           </div>
           <div className="settings-grid__control">
             <form
@@ -217,7 +217,7 @@ export default function Settings() {
               </button>
             </form>
             {errors.proxy && <div className="field__error">{errors.proxy}</div>}
-            <div className="field__hint">Only the YouTube download goes through it; Spotify lookups and the web app itself don’t. Leave empty when running at home.</div>
+            <div className="field__hint">Format: <code className="mono">http://user:pass@host:port</code> or <code className="mono">socks5://host:port</code> from a residential-proxy provider. Only the YouTube download uses it.</div>
           </div>
         </div>
 

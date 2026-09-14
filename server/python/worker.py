@@ -392,12 +392,37 @@ def cmd_download(args):
 
     emit({"type": "count", "total": len(songs)})
 
-    results = downloader.download_multiple_songs(songs)
+    # YouTube Music's search API occasionally hands a datacenter IP an empty
+    # body (JSONDecodeError / StopIteration) or throttles a download. These are
+    # transient, so retry the tracks that produced no file — already-downloaded
+    # ones are skipped, and a genuinely unavailable track just fails fast again.
+    import time
+
+    MAX_ATTEMPTS = 3
+    results_by_url = {}
+    pending = songs
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        downloader.errors.clear()
+        for song, path in downloader.download_multiple_songs(pending):
+            results_by_url[song.url] = (song, path)
+        pending = [song for song, path in results_by_url.values() if path is None]
+        if not pending or attempt == MAX_ATTEMPTS:
+            break
+        emit(
+            {
+                "type": "log",
+                "level": "INFO",
+                "message": f"Retrying {len(pending)} track(s) that didn't land (attempt {attempt + 1}/{MAX_ATTEMPTS})",
+            }
+        )
+        time.sleep(2 * attempt)
+
+    results = list(results_by_url.values())
     emit(
         {
             "type": "done",
             "results": [{"url": song.url, "path": str(path) if path else None} for song, path in results],
-            "errors": list(downloader.errors),
+            "errors": [f"{song.url} - failed after {MAX_ATTEMPTS} attempts" for song, path in results if path is None],
         }
     )
 

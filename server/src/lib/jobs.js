@@ -214,6 +214,7 @@ class JobManager extends EventEmitter {
         t.status = status;
         t.progress = status === 'done' || status === 'skipped' ? 100 : event.progress;
         t.message = humanMessage(event.message);
+        if (status !== 'failed') t.error = null; // a retry revived it
         if (event.path) t.path = event.path;
         if (transition) this.#recount(job);
         this.#notify(job, transition);
