@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { api, saveToDevice } from '../api.js';
 import { Disc } from '../components/Disc.jsx';
 import { Empty } from '../components/Empty.jsx';
 import { Icon } from '../components/Icons.jsx';
@@ -10,7 +11,7 @@ import { jobProgress, useJobs } from '../store/jobs.jsx';
 
 export default function Queue() {
   const { jobs, loaded, connected, cancel, retry, remove, clearFinished } = useJobs();
-  const { toast, folders } = useApp();
+  const { toast, folders, hosted } = useApp();
 
   const running = jobs.filter((j) => j.status === 'running');
   const queued = jobs.filter((j) => j.status === 'queued');
@@ -29,6 +30,14 @@ export default function Queue() {
     onCancel: act(cancel),
     onRetry: act(retry, 'Retrying what didn’t finish'),
     onRemove: act(remove),
+    onDownload: hosted
+      ? (job) => {
+          const landed = job.counts.done + job.counts.skipped;
+          const name = landed === 1 ? job.tracks.find((t) => t.path)?.path.split('/').pop() : `${job.title}.zip`;
+          saveToDevice(api.jobDownloadUrl(job.id), name);
+          toast(`Saving ${name} to this device`);
+        }
+      : null,
   };
 
   if (!loaded) return <main className="page" aria-busy="true" />;
@@ -90,7 +99,7 @@ export default function Queue() {
   );
 }
 
-function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove }) {
+function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove, onDownload }) {
   const [open, setOpen] = useState(defaultOpen || job.status === 'failed');
   const progress = jobProgress(job);
   const live = job.status === 'running';
@@ -98,6 +107,7 @@ function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove }
   const cover = activeTrack?.cover || job.source?.cover || job.tracks[0]?.cover;
   const canRetry = ['failed', 'cancelled', 'done'].includes(job.status) && job.tracks.some((t) => t.status === 'failed' || t.status === 'cancelled');
   const { counts } = job;
+  const canDownload = onDownload && job.status !== 'running' && job.status !== 'queued' && job.tracks.some((t) => t.path && (t.status === 'done' || t.status === 'skipped'));
   const finishedCount = counts.done + counts.skipped + counts.failed;
 
   let summary;
@@ -134,6 +144,12 @@ function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove }
           </div>
         </div>
         <div className="job__actions">
+          {canDownload && (
+            <button className="btn btn--primary btn--sm" onClick={() => onDownload(job)}>
+              <Icon.Download />
+              {counts.done + counts.skipped === 1 ? 'Download' : 'Download zip'}
+            </button>
+          )}
           {(job.status === 'running' || job.status === 'queued') && (
             <button className="btn btn--secondary btn--sm" onClick={() => onCancel(job.id)}>
               Cancel

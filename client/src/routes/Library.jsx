@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api } from '../api.js';
+import { api, saveToDevice } from '../api.js';
 import { Disc } from '../components/Disc.jsx';
 import { Empty } from '../components/Empty.jsx';
 import { Icon } from '../components/Icons.jsx';
@@ -16,7 +16,7 @@ export default function Library() {
   const [error, setError] = useState(null);
   const [folder, setFolder] = useState('all');
   const [filter, setFilter] = useState('');
-  const { nowPlaying, setNowPlaying, toast } = useApp();
+  const { nowPlaying, setNowPlaying, toast, capabilities, hosted } = useApp();
   const { jobs } = useJobs();
 
   // Re-scan whenever a job finishes so new files show up without a refresh.
@@ -68,6 +68,12 @@ export default function Library() {
 
   const rootName = data?.root?.split('/').pop();
 
+  function downloadFolder() {
+    const name = folder === 'all' ? '' : folder;
+    saveToDevice(api.folderDownloadUrl(name), `${name || rootName}.zip`);
+    toast(`Zipping ${name || rootName} — the save starts when it’s ready`);
+  }
+
   return (
     <main className="page" style={{ paddingBottom: nowPlaying ? 140 : undefined }}>
       <div className="page-head">
@@ -102,6 +108,12 @@ export default function Library() {
                 </button>
               )}
             </div>
+            {hosted && (
+              <button className="btn btn--secondary" onClick={downloadFolder} title="Zip this folder and save it to this device">
+                <Icon.Download />
+                {folder === 'all' ? 'Download root folder' : `Download ${folder || rootName}`}
+              </button>
+            )}
           </div>
           {folders.length > 1 && (
             <div className="folder-tabs" role="tablist" aria-label="Folders">
@@ -166,9 +178,21 @@ export default function Library() {
               </div>
               <div className="track__dur mono record__dur">{duration(t.duration)}</div>
               <div className="record__actions">
-                <button className="btn btn--ghost btn--icon btn--sm" onClick={() => reveal(t)} title="Show in Finder" aria-label="Show in Finder">
-                  <Icon.Reveal />
-                </button>
+                {hosted && (
+                  <button
+                    className="btn btn--ghost btn--icon btn--sm"
+                    onClick={() => saveToDevice(api.downloadUrl(t.path), t.name)}
+                    title="Save to this device"
+                    aria-label="Save to this device"
+                  >
+                    <Icon.Download />
+                  </button>
+                )}
+                {capabilities.reveal && (
+                  <button className="btn btn--ghost btn--icon btn--sm" onClick={() => reveal(t)} title="Show in Finder" aria-label="Show in Finder">
+                    <Icon.Reveal />
+                  </button>
+                )}
                 <button className="btn btn--ghost btn--icon btn--sm btn--danger" onClick={() => remove(t)} title="Delete file" aria-label="Delete file">
                   <Icon.Trash />
                 </button>

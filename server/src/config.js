@@ -11,6 +11,13 @@ export const CLIENT_DIST = path.join(ROOT, 'client', 'dist');
 export const WORKER = path.join(ROOT, 'server', 'python', 'worker.py');
 export const PORT = Number(process.env.PORT) || 3333;
 
+// Local by default. Containers and hosted deployments set HOST=0.0.0.0.
+export const HOST = process.env.HOST || '127.0.0.1';
+
+// Hosted mode = behind a password. It changes a few UI affordances
+// (no "Reveal in Finder", download buttons instead).
+export const HOSTED = Boolean(process.env.CRATE_PASSWORD);
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 /**
@@ -34,3 +41,9 @@ export const AUDIO_EXTENSIONS = new Set(['.mp3', '.flac', '.m4a', '.opus', '.ogg
 
 export const FORMATS = ['mp3', 'flac', 'm4a', 'opus', 'ogg', 'wav'];
 export const BITRATES = ['auto', '128k', '192k', '256k', '320k', 'disable'];
+
+/** What this server can do, so the client can adapt its controls. */
+export const CAPABILITIES = Object.freeze({
+  reveal: process.platform === 'darwin' && !HOSTED, // "Show in Finder"
+  hosted: HOSTED,
+});

@@ -161,6 +161,8 @@
 .disc {
   --disc-size: 40px;
   --progress: 0;
+  display: inline-block;
+  vertical-align: middle;
   position: relative;
   width: var(--disc-size);
   height: var(--disc-size);
@@ -1551,4 +1553,38 @@
   color: var(--ink-3);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+}
+
+/* ===========================================================================
+   Login gate
+   =========================================================================== */
+
+.login {
+  display: grid;
+  place-items: center;
+  padding-top: 8vh;
+}
+.login__card {
+  width: min(440px, 100%);
+  padding: 36px 32px 32px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+.login__disc {
+  margin-bottom: 14px;
+}
+.login__title {
+  font-size: var(--display-md);
+}
+.login__row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin-top: 12px;
+}
+.login__row .input {
+  flex: 1;
 }

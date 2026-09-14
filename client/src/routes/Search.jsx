@@ -19,7 +19,7 @@ export default function Search() {
   const [selected, setSelected] = useState(() => new Set());
   const [folder, setFolder] = useState(null);
   const [format, setFormat] = useState(null);
-  const { settings, formats, toast, engine } = useApp();
+  const { settings, formats, toast, engine, hosted } = useApp();
   const { create } = useJobs();
   const inputRef = useRef(null);
   const abortRef = useRef(null);
@@ -91,7 +91,9 @@ export default function Search() {
     try {
       const job = await create({ tracks, source, folder: activeFolder, format: activeFormat });
       const where = activeFolder || 'the library root';
-      toast(`Queued ${plural(job.tracks.length, 'track')} → ${where}`, { action: { to: '/queue', label: 'View queue' } });
+      toast(hosted ? `Queued ${plural(job.tracks.length, 'track')} — saves to this device when done` : `Queued ${plural(job.tracks.length, 'track')} → ${where}`, {
+        action: { to: '/queue', label: 'View queue' },
+      });
     } catch (err) {
       toast(err.message, { kind: 'err' });
     }

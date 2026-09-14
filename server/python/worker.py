@@ -17,6 +17,7 @@ nothing else ever touches stdout.
 import argparse
 import json
 import logging
+import os
 import re
 import sys
 import threading
@@ -69,6 +70,11 @@ def load_spotdl_config():
         pass
     except Exception as exc:  # corrupt config shouldn't kill us
         emit({"type": "log", "level": "WARNING", "message": f"Could not read spotdl config: {exc}"})
+
+    # Hosted deployments pass credentials as environment variables instead.
+    if os.environ.get("SPOTIFY_CLIENT_ID") and os.environ.get("SPOTIFY_CLIENT_SECRET"):
+        config["client_id"] = os.environ["SPOTIFY_CLIENT_ID"]
+        config["client_secret"] = os.environ["SPOTIFY_CLIENT_SECRET"]
     return config
 
 

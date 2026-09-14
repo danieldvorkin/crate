@@ -1,16 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { CLIENT_DIST, PORT } from './config.js';
+import { CLIENT_DIST, HOST, HOSTED, PORT } from './config.js';
+import { requireAuth } from './lib/auth.js';
 import { detectEngine } from './lib/python.js';
 import { getSettings } from './lib/settings.js';
 import api from './routes/api.js';
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1); // Fly / Railway / nginx terminate TLS in front of us
 app.use(express.json({ limit: '5mb' }));
 
-app.use('/api', api);
+app.use('/api', requireAuth, api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'No such endpoint.' }));
 
 // Production: serve the built client and let React Router own the URL space.
@@ -27,10 +29,10 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: err.message, fields: err.fields, trace: err.trace });
 });
 
-const server = app.listen(PORT, '127.0.0.1', async () => {
+const server = app.listen(PORT, HOST, async () => {
   const engine = await detectEngine();
   const settings = getSettings();
-  console.log(`\n  Crate server  →  http://localhost:${PORT}`);
+  console.log(`\n  Crate server  →  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${HOSTED ? '  (hosted mode: password required)' : ''}`);
   console.log(`  Library       →  ${settings.libraryDir}`);
   if (engine.ok) {
     console.log(`  Engine        →  spotdl ${engine.spotdl} · Python ${engine.pythonVersion} (${engine.python})`);

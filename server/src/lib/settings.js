@@ -7,6 +7,7 @@ import { JsonStore } from './store.js';
 const store = new JsonStore('settings.json');
 
 function defaultLibraryDir() {
+  if (process.env.CRATE_LIBRARY_DIR) return expandHome(process.env.CRATE_LIBRARY_DIR);
   const home = os.homedir();
   const setTracks = path.join(home, 'SetTracks');
   if (fs.existsSync(setTracks)) return setTracks;

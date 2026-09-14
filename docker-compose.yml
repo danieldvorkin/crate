@@ -1,0 +1,23 @@
+# Crate anywhere Docker runs — a VPS, a home server, a Raspberry Pi.
+#
+#   cp .env.example .env   # then fill it in
+#   docker compose up -d --build
+#
+# Put a reverse proxy with TLS in front (Caddy, nginx, Cloudflare Tunnel);
+# the container itself speaks plain HTTP on 3333.
+
+services:
+  crate:
+    build: .
+    image: crate:latest
+    restart: unless-stopped
+    ports:
+      - "3333:3333"
+    env_file: .env
+    volumes:
+      - crate_data:/data
+      # Or bind-mount a real folder so files land somewhere you can see:
+      # - /path/on/host/SetTracks:/data/library
+
+volumes:
+  crate_data:

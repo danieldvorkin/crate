@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import { BITRATES, FORMATS } from '../config.js';
+import { BITRATES, CAPABILITIES, FORMATS } from '../config.js';
+import { authRequired, login, logout } from '../lib/auth.js';
+import { sendFile, sendZip } from '../lib/downloads.js';
 import { jobs } from '../lib/jobs.js';
 import { coverFor, createFolder, listFolders, safeResolve, scanLibrary } from '../lib/library.js';
 import { detectEngine, getEngineStatus, workerResult } from '../lib/python.js';
@@ -16,13 +18,20 @@ function officialFlag() {
   return officialApi === null ? [] : ['--official', String(officialApi)];
 }
 
+// ------------------------------------------------------------- health & auth
+
+router.get('/health', (_req, res) => res.json({ ok: true }));
+router.get('/auth', (_req, res) => res.json({ required: authRequired }));
+router.post('/auth/login', login);
+router.post('/auth/logout', logout);
+
 // ------------------------------------------------------------- status
 
 router.get(
   '/status',
   wrap(async (req, res) => {
     const engine = req.query.refresh ? await detectEngine() : getEngineStatus() || (await detectEngine());
-    res.json({ engine, settings: getSettings(), formats: FORMATS, bitrates: BITRATES });
+    res.json({ engine, settings: getSettings(), formats: FORMATS, bitrates: BITRATES, capabilities: CAPABILITIES });
   }),
 );
 
@@ -122,6 +131,18 @@ router.delete('/jobs/:id', (req, res) => {
   res.status(204).end();
 });
 
+// Everything a job produced, to the browser. One file → the file itself;
+// several → a zip whose top-level folder matches the "Save to" choice.
+router.get('/jobs/:id/download', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'No such download.' });
+  const files = job.tracks.filter((t) => t.path && (t.status === 'done' || t.status === 'skipped')).map((t) => t.path);
+  if (!files.length) return res.status(404).json({ error: 'Nothing finished in this job yet.' });
+  if (files.length === 1) return sendFile(res, files[0]);
+  const folder = path.relative(getSettings().libraryDir, job.destination) || path.basename(job.destination);
+  sendZip(res, { zipName: job.title, folder, entries: files.map((file) => ({ file })) });
+});
+
 // Live updates
 router.get('/events', (req, res) => {
   res.writeHead(200, {
@@ -187,9 +208,25 @@ router.get('/library/stream', (req, res) => {
   res.sendFile(file, { acceptRanges: true, cacheControl: false });
 });
 
+router.get('/library/download', (req, res) => {
+  sendFile(res, safeResolve(String(req.query.path || '')));
+});
+
+router.get(
+  '/library/download-folder',
+  wrap(async (req, res) => {
+    const folder = String(req.query.folder || '');
+    const dir = safeResolve(folder);
+    const { tracks } = await scanLibrary();
+    const entries = tracks.filter((t) => path.dirname(t.path) === dir).map((t) => ({ file: t.path }));
+    const name = folder || path.basename(getSettings().libraryDir);
+    sendZip(res, { zipName: name, folder: name, entries });
+  }),
+);
+
 router.post('/library/reveal', (req, res) => {
   const file = safeResolve(String(req.body?.path || ''));
-  if (process.platform !== 'darwin') return res.status(501).json({ error: 'Reveal only works on macOS.' });
+  if (!CAPABILITIES.reveal) return res.status(501).json({ error: 'Reveal only works when Crate runs on this Mac.' });
   import('node:child_process').then(({ spawn }) => {
     spawn('open', ['-R', file], { stdio: 'ignore', detached: true }).unref();
     res.json({ ok: true });

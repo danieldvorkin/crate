@@ -4,14 +4,15 @@ import { api } from '../api.js';
 const AppContext = createContext(null);
 
 /**
- * App-wide state that isn't the job queue: engine status, settings,
+ * App-wide state that isn't the job queue: auth, engine status, settings,
  * destination folders, the audio player, and toasts.
  */
 export function AppProvider({ children }) {
-  const [status, setStatus] = useState(null); // { engine, settings, formats, bitrates }
+  const [auth, setAuth] = useState('unknown'); // unknown | required | ok
+  const [status, setStatus] = useState(null); // { engine, settings, formats, bitrates, capabilities }
   const [folders, setFolders] = useState({ root: '', folders: [] });
   const [toasts, setToasts] = useState([]);
-  const [nowPlaying, setNowPlaying] = useState(null); // library track
+  const [nowPlaying, setNowPlaying] = useState(null); // { track, list }
   const toastId = useRef(0);
 
   const refreshStatus = useCallback(async (refresh = false) => {
@@ -26,10 +27,43 @@ export function AppProvider({ children }) {
     return f;
   }, []);
 
-  useEffect(() => {
-    refreshStatus().catch(() => {});
+  const loadEverything = useCallback(async () => {
+    await refreshStatus();
+    setAuth('ok');
     refreshFolders().catch(() => {});
   }, [refreshStatus, refreshFolders]);
+
+  // First load: find out whether there's a password gate, then load.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .auth()
+      .then(() => loadEverything())
+      .catch((err) => {
+        if (cancelled) return;
+        if (err.status === 401) setAuth('required');
+      });
+    const onUnauthorized = () => setAuth('required');
+    window.addEventListener('crate:unauthorized', onUnauthorized);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('crate:unauthorized', onUnauthorized);
+    };
+  }, [loadEverything]);
+
+  const login = useCallback(
+    async (password) => {
+      await api.login(password);
+      await loadEverything();
+    },
+    [loadEverything],
+  );
+
+  const logout = useCallback(async () => {
+    await api.logout();
+    setAuth('required');
+    setStatus(null);
+  }, []);
 
   const toast = useCallback((message, { kind = 'info', action, ttl = 4500 } = {}) => {
     const id = ++toastId.current;
@@ -48,11 +82,16 @@ export function AppProvider({ children }) {
 
   const value = useMemo(
     () => ({
+      auth,
+      login,
+      logout,
       status,
       engine: status?.engine || null,
       settings: status?.settings || null,
       formats: status?.formats || [],
       bitrates: status?.bitrates || [],
+      capabilities: status?.capabilities || { reveal: false, hosted: false },
+      hosted: Boolean(status?.capabilities?.hosted),
       refreshStatus,
       updateSettings,
       folders,
@@ -63,7 +102,7 @@ export function AppProvider({ children }) {
       nowPlaying,
       setNowPlaying,
     }),
-    [status, refreshStatus, updateSettings, folders, refreshFolders, toasts, toast, dismissToast, nowPlaying],
+    [auth, login, logout, status, refreshStatus, updateSettings, folders, refreshFolders, toasts, toast, dismissToast, nowPlaying],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
