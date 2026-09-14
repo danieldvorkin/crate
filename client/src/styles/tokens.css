@@ -1,0 +1,78 @@
+/* ---------------------------------------------------------------------------
+   Crate — design tokens
+   Material: a white-label promo 12". Black matte sleeve, label paper,
+   rubber-stamp ink. Colour otherwise comes from the records themselves.
+   --------------------------------------------------------------------------- */
+:root {
+  /* surfaces */
+  --sleeve: #161719;
+  --sleeve-2: #232427;
+  --sleeve-3: #34363a;
+  --paper: #f3f3f0;
+  --paper-2: #ebebe7;
+  --label: #ffffff;
+
+  /* ink */
+  --ink: #1b1c1e;
+  --ink-2: #66686d;
+  --ink-3: #9a9ca1;
+  --ink-on-sleeve: #f3f3f0;
+  --ink-on-sleeve-2: #9d9fa5;
+  --rule: #e1e1dc;
+  --rule-2: #cfcfc9;
+
+  /* stamp ink */
+  --stamp: #3634c4;
+  --stamp-2: #2a289e;
+  --stamp-tint: #e9e9fa;
+  --stamp-tint-2: #d4d3f5;
+
+  /* status */
+  --ok: #1c7c48;
+  --ok-tint: #e2f2e8;
+  --err: #c6372c;
+  --err-tint: #fbe6e3;
+  --warn: #a8690e;
+  --warn-tint: #fbefd9;
+
+  /* type */
+  --font-display: 'Big Shoulders Display', 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  --font-body: 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'SF Mono', Menlo, Consolas, monospace;
+
+  /* scale */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --display-sm: 1.375rem;
+  --display-md: 2.25rem;
+  --display-lg: 3.5rem;
+
+  /* layout */
+  --page-max: 1080px;
+  --gutter: 24px;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --sleeve-height: 68px;
+
+  /* motion */
+  --rpm-33: 1.8s; /* one revolution at 33⅓ rpm */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fast: 140ms;
+  --normal: 240ms;
+
+  /* shadows */
+  --shadow-sm: 0 1px 2px rgba(22, 23, 25, 0.06), 0 1px 1px rgba(22, 23, 25, 0.04);
+  --shadow-md: 0 6px 20px -8px rgba(22, 23, 25, 0.25), 0 2px 6px rgba(22, 23, 25, 0.06);
+  --shadow-disc: inset 0 0 0 1px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+@media (max-width: 720px) {
+  :root {
+    --gutter: 16px;
+    --sleeve-height: 60px;
+    --display-md: 1.875rem;
+    --display-lg: 2.5rem;
+  }
+}

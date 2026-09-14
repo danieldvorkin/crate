@@ -1,0 +1,23 @@
+{
+  "name": "crate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pull tracks from Spotify into your set folders — a web interface over the spotdl engine.",
+  "type": "module",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client",
+    "start": "NODE_ENV=production npm start -w server",
+    "postinstall": "echo '\\n  Crate is installed. Run `npm run dev` and open http://localhost:4545\\n'"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

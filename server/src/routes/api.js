@@ -1,0 +1,210 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router } from 'express';
+import { BITRATES, FORMATS } from '../config.js';
+import { jobs } from '../lib/jobs.js';
+import { coverFor, createFolder, listFolders, safeResolve, scanLibrary } from '../lib/library.js';
+import { detectEngine, getEngineStatus, workerResult } from '../lib/python.js';
+import { getSettings, updateSettings } from '../lib/settings.js';
+
+const router = Router();
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function officialFlag() {
+  const { officialApi } = getSettings();
+  return officialApi === null ? [] : ['--official', String(officialApi)];
+}
+
+// ------------------------------------------------------------- status
+
+router.get(
+  '/status',
+  wrap(async (req, res) => {
+    const engine = req.query.refresh ? await detectEngine() : getEngineStatus() || (await detectEngine());
+    res.json({ engine, settings: getSettings(), formats: FORMATS, bitrates: BITRATES });
+  }),
+);
+
+router.post(
+  '/engine/install-deno',
+  wrap(async (_req, res) => {
+    const result = await workerResult(['install-deno'], 'deno');
+    const engine = await detectEngine();
+    res.json({ path: result.path, engine });
+  }),
+);
+
+// ------------------------------------------------------------- search & resolve
+
+const SPOTIFY_URL = /open\.spotify\.com\/(?:intl-\w+\/)?(track|album|playlist|artist)\/[A-Za-z0-9]+/;
+const SPOTIFY_URI = /^spotify:(track|album|playlist|artist):([A-Za-z0-9]+)$/;
+
+router.get(
+  '/search',
+  wrap(async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (!q) return res.status(400).json({ error: 'Type something to search for.' });
+
+    const uri = q.match(SPOTIFY_URI);
+    const url = uri ? `https://open.spotify.com/${uri[1]}/${uri[2]}` : q.match(SPOTIFY_URL)?.[0];
+    if (url) {
+      const result = await workerResult([...officialFlag(), 'resolve', '--url', `https://${url.replace(/^https?:\/\//, '')}`], 'resolved');
+      return res.json({ mode: 'resolved', source: result.source, songs: result.songs });
+    }
+
+    const result = await workerResult([...officialFlag(), 'search', '--query', q, '--limit', '8'], 'results');
+    res.json({ mode: 'search', query: q, official: result.official, tracks: result.tracks, albums: result.albums, playlists: result.playlists });
+  }),
+);
+
+router.get(
+  '/resolve',
+  wrap(async (req, res) => {
+    const url = String(req.query.url || '').trim();
+    if (!SPOTIFY_URL.test(url)) return res.status(400).json({ error: 'That isn’t a Spotify link.' });
+    const result = await workerResult([...officialFlag(), 'resolve', '--url', url], 'resolved');
+    res.json({ source: result.source, songs: result.songs });
+  }),
+);
+
+// ------------------------------------------------------------- jobs
+
+router.get('/jobs', (_req, res) => {
+  res.json(jobs.list().map((j) => jobs.constructor.publicJob(j)));
+});
+
+router.post(
+  '/jobs',
+  wrap(async (req, res) => {
+    const { tracks, source, folder = '', format, bitrate } = req.body || {};
+    const settings = getSettings();
+    if (format && !FORMATS.includes(format)) return res.status(400).json({ error: 'Unknown format.' });
+    if (bitrate && !BITRATES.includes(bitrate)) return res.status(400).json({ error: 'Unknown bitrate.' });
+
+    const destination = safeResolve(folder);
+    const job = jobs.create({
+      tracks,
+      source,
+      destination,
+      settings: { ...settings, format: format || settings.format, bitrate: bitrate || settings.bitrate },
+    });
+    if (folder !== settings.lastFolder) updateSettings({ lastFolder: folder });
+    res.status(201).json(jobs.constructor.publicJob(job));
+  }),
+);
+
+router.post('/jobs/clear-finished', (_req, res) => {
+  jobs.clearFinished();
+  res.json({ ok: true });
+});
+
+router.get('/jobs/:id', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'No such download.' });
+  res.json(jobs.constructor.publicJob(job));
+});
+
+router.post('/jobs/:id/cancel', (req, res) => {
+  const job = jobs.cancel(req.params.id);
+  if (!job) return res.status(404).json({ error: 'No such download.' });
+  res.json(jobs.constructor.publicJob(job));
+});
+
+router.post('/jobs/:id/retry', (req, res) => {
+  const job = jobs.retry(req.params.id);
+  if (!job) return res.status(404).json({ error: 'No such download.' });
+  res.status(201).json(jobs.constructor.publicJob(job));
+});
+
+router.delete('/jobs/:id', (req, res) => {
+  if (!jobs.remove(req.params.id)) return res.status(404).json({ error: 'No such download.' });
+  res.status(204).end();
+});
+
+// Live updates
+router.get('/events', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+
+  send('snapshot', jobs.list().map((j) => jobs.constructor.publicJob(j)));
+  const onJob = (job) => send('job', job);
+  const onRemoved = (id) => send('removed', { id });
+  jobs.on('job', onJob);
+  jobs.on('removed', onRemoved);
+  const heartbeat = setInterval(() => res.write(': ping\n\n'), 25_000);
+
+  req.on('close', () => {
+    clearInterval(heartbeat);
+    jobs.off('job', onJob);
+    jobs.off('removed', onRemoved);
+  });
+});
+
+// ------------------------------------------------------------- settings
+
+router.get('/settings', (_req, res) => res.json(getSettings()));
+
+router.put('/settings', (req, res) => {
+  res.json(updateSettings(req.body || {}));
+});
+
+// ------------------------------------------------------------- folders & library
+
+router.get('/folders', (_req, res) => res.json({ root: getSettings().libraryDir, folders: listFolders() }));
+
+router.post('/folders', (req, res) => {
+  res.status(201).json(createFolder(req.body?.name));
+});
+
+router.get(
+  '/library',
+  wrap(async (_req, res) => {
+    res.json(await scanLibrary());
+  }),
+);
+
+router.get(
+  '/library/cover',
+  wrap(async (req, res) => {
+    const file = safeResolve(String(req.query.path || ''));
+    const cover = await coverFor(file);
+    if (!cover) return res.status(404).end();
+    res.set('Content-Type', cover.format);
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.send(Buffer.from(cover.data));
+  }),
+);
+
+router.get('/library/stream', (req, res) => {
+  const file = safeResolve(String(req.query.path || ''));
+  if (!fs.existsSync(file)) return res.status(404).json({ error: 'That file is gone.' });
+  res.sendFile(file, { acceptRanges: true, cacheControl: false });
+});
+
+router.post('/library/reveal', (req, res) => {
+  const file = safeResolve(String(req.body?.path || ''));
+  if (process.platform !== 'darwin') return res.status(501).json({ error: 'Reveal only works on macOS.' });
+  import('node:child_process').then(({ spawn }) => {
+    spawn('open', ['-R', file], { stdio: 'ignore', detached: true }).unref();
+    res.json({ ok: true });
+  });
+});
+
+router.delete(
+  '/library/file',
+  wrap(async (req, res) => {
+    const file = safeResolve(String(req.query.path || ''));
+    if (!fs.existsSync(file)) return res.status(404).json({ error: 'That file is gone.' });
+    if (path.extname(file) === '') return res.status(400).json({ error: 'Not a track.' });
+    fs.unlinkSync(file);
+    res.status(204).end();
+  }),
+);
+
+export default router;

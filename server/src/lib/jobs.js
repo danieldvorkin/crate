@@ -1,0 +1,334 @@
+import { EventEmitter } from 'node:events';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { runWorker } from './python.js';
+import { getSettings, toDownloaderSettings } from './settings.js';
+import { JsonStore } from './store.js';
+
+const HISTORY_LIMIT = 100;
+const LOG_LIMIT = 200;
+
+const STATUS_FOR_MESSAGE = {
+  Done: 'done',
+  Skipped: 'skipped',
+  Error: 'failed',
+};
+
+function trackTitle(t) {
+  return `${(t.artists || []).join(', ')} – ${t.name}`;
+}
+
+function jobTitle(source, tracks) {
+  if (source?.name && source.kind !== 'track') return source.name;
+  if (tracks.length === 1) return trackTitle(tracks[0]);
+  return `${tracks.length} tracks`;
+}
+
+/**
+ * Owns the download queue. One job runs at a time (spotdl parallelises
+ * inside a job with its own thread pool); everything else waits.
+ *
+ * Emits 'job' with a full job snapshot whenever a job changes.
+ */
+class JobManager extends EventEmitter {
+  #jobs = new Map();
+  #store = new JsonStore('jobs.json');
+  #active = null; // { job, child }
+  #pendingNotify = new Map(); // jobId -> timer
+
+  constructor() {
+    super();
+    this.setMaxListeners(50);
+    for (const job of this.#store.read([])) {
+      if (job.status === 'running' || job.status === 'queued') {
+        job.status = 'failed';
+        job.error = 'Interrupted by a server restart. Retry to pick up where it left off.';
+        job.finishedAt = job.finishedAt || new Date().toISOString();
+        for (const t of job.tracks) if (t.status === 'active' || t.status === 'pending') t.status = 'cancelled';
+      }
+      this.#jobs.set(job.id, job);
+    }
+  }
+
+  list() {
+    return [...this.#jobs.values()].reverse();
+  }
+
+  get(id) {
+    return this.#jobs.get(id) || null;
+  }
+
+  /** Public snapshot: strip the bulky spotdl payload from tracks. */
+  static publicJob(job) {
+    return { ...job, tracks: job.tracks.map(({ raw, ...t }) => t) };
+  }
+
+  create({ tracks, source, destination, settings = getSettings() }) {
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+      throw Object.assign(new Error('Pick at least one track.'), { status: 400 });
+    }
+    fs.mkdirSync(destination, { recursive: true });
+
+    const job = {
+      id: crypto.randomBytes(6).toString('hex'),
+      createdAt: new Date().toISOString(),
+      startedAt: null,
+      finishedAt: null,
+      status: 'queued',
+      title: jobTitle(source, tracks),
+      source: source || null,
+      destination,
+      options: { format: settings.format, bitrate: settings.bitrate },
+      tracks: tracks.map((t) => ({
+        id: t.id || t.url,
+        url: t.url,
+        name: t.name,
+        artists: t.artists || [],
+        album: t.album || null,
+        cover: t.cover || null,
+        duration: t.duration || null,
+        status: 'pending',
+        progress: 0,
+        message: 'Queued',
+        path: null,
+        error: null,
+        raw: t.raw || null,
+      })),
+      counts: { total: tracks.length, done: 0, skipped: 0, failed: 0 },
+      error: null,
+      logs: [],
+      settings, // frozen copy of what this job will run with
+    };
+
+    this.#jobs.set(job.id, job);
+    this.#trimHistory();
+    this.#notify(job, true);
+    this.#pump();
+    return job;
+  }
+
+  cancel(id) {
+    const job = this.get(id);
+    if (!job) return null;
+    if (job.status === 'queued') {
+      job.status = 'cancelled';
+      job.finishedAt = new Date().toISOString();
+      for (const t of job.tracks) t.status = 'cancelled';
+      this.#notify(job, true);
+    } else if (job.status === 'running' && this.#active?.job.id === id) {
+      job.status = 'cancelled'; // the close handler sees this and won't overwrite it
+      this.#active.child.kill('SIGTERM');
+      setTimeout(() => this.#active?.job.id === id && this.#active.child.kill('SIGKILL'), 4000);
+    }
+    return job;
+  }
+
+  /** Re-queue everything that didn't finish. Files already on disk get skipped by spotdl. */
+  retry(id) {
+    const job = this.get(id);
+    if (!job) return null;
+    const tracks = job.tracks.filter((t) => t.status !== 'done' && t.status !== 'skipped');
+    if (!tracks.length) throw Object.assign(new Error('Everything in this job already downloaded.'), { status: 400 });
+    return this.create({
+      tracks,
+      source: job.source,
+      destination: job.destination,
+      settings: { ...getSettings(), format: job.options.format, bitrate: job.options.bitrate },
+    });
+  }
+
+  remove(id) {
+    const job = this.get(id);
+    if (!job) return false;
+    if (job.status === 'running') throw Object.assign(new Error('Cancel it first.'), { status: 409 });
+    this.#jobs.delete(id);
+    this.#persist();
+    this.emit('removed', id);
+    return true;
+  }
+
+  clearFinished() {
+    for (const [id, job] of this.#jobs) {
+      if (['done', 'failed', 'cancelled'].includes(job.status)) {
+        this.#jobs.delete(id);
+        this.emit('removed', id);
+      }
+    }
+    this.#persist();
+  }
+
+  // ------------------------------------------------------------ internals
+
+  #pump() {
+    if (this.#active) return;
+    const next = [...this.#jobs.values()].find((j) => j.status === 'queued');
+    if (!next) return;
+    this.#run(next);
+  }
+
+  #run(job) {
+    job.status = 'running';
+    job.startedAt = new Date().toISOString();
+    const byUrl = new Map(job.tracks.map((t) => [t.url, t]));
+    const settings = job.settings || getSettings();
+    const officialFlag = settings.officialApi === null ? [] : ['--official', String(settings.officialApi)];
+
+    let handle;
+    try {
+      handle = runWorker([...officialFlag, 'download'], {
+        stdin: {
+          songs: job.tracks.map((t) => ({ url: t.url, raw: t.raw })),
+          settings: toDownloaderSettings(settings, job.destination),
+        },
+        onEvent: (event) => this.#handleEvent(job, byUrl, event),
+      });
+    } catch (err) {
+      this.#finish(job, 'failed', err.message);
+      return;
+    }
+
+    this.#active = { job, child: handle.child };
+    this.#notify(job, true);
+
+    handle.done
+      .then(() => {
+        if (job.status === 'cancelled') return this.#finish(job, 'cancelled');
+        const failed = job.tracks.filter((t) => t.status === 'failed').length;
+        const landed = job.tracks.filter((t) => t.status === 'done' || t.status === 'skipped').length;
+        if (landed === 0 && failed > 0) return this.#finish(job, 'failed', 'Nothing downloaded — every track failed.');
+        this.#finish(job, 'done');
+      })
+      .catch((err) => {
+        if (job.status === 'cancelled') return this.#finish(job, 'cancelled');
+        this.#finish(job, 'failed', err.message);
+      });
+  }
+
+  #handleEvent(job, byUrl, event) {
+    switch (event.type) {
+      case 'progress': {
+        const t = byUrl.get(event.url);
+        if (!t) return;
+        const status = STATUS_FOR_MESSAGE[event.message] || 'active';
+        const transition = status !== t.status;
+        t.status = status;
+        t.progress = status === 'done' || status === 'skipped' ? 100 : event.progress;
+        t.message = humanMessage(event.message);
+        if (event.path) t.path = event.path;
+        if (transition) this.#recount(job);
+        this.#notify(job, transition);
+        return;
+      }
+      case 'song_path': {
+        const t = byUrl.get(event.url);
+        if (t) {
+          t.path = event.path;
+          this.#notify(job, true);
+        }
+        return;
+      }
+      case 'song_error': {
+        const t = byUrl.get(event.url);
+        if (t) t.error = humanError(event.error);
+        return;
+      }
+      case 'done': {
+        for (const r of event.results || []) {
+          const t = byUrl.get(r.url);
+          if (t && r.path && !t.path) t.path = r.path;
+        }
+        return;
+      }
+      case 'log': {
+        if (event.level === 'DEBUG') return;
+        job.logs.push({ level: event.level, message: event.message, at: new Date().toISOString() });
+        if (job.logs.length > LOG_LIMIT) job.logs.splice(0, job.logs.length - LOG_LIMIT);
+        return;
+      }
+      case 'error': {
+        job.error = event.message;
+        return;
+      }
+      default:
+    }
+  }
+
+  #recount(job) {
+    const c = { total: job.tracks.length, done: 0, skipped: 0, failed: 0 };
+    for (const t of job.tracks) if (c[t.status] !== undefined) c[t.status] += 1;
+    job.counts = c;
+  }
+
+  #finish(job, status, error = null) {
+    job.status = status;
+    job.finishedAt = new Date().toISOString();
+    if (error) job.error = error;
+    for (const t of job.tracks) {
+      if (t.status === 'pending' || t.status === 'active') {
+        t.status = status === 'cancelled' ? 'cancelled' : 'failed';
+        t.message = status === 'cancelled' ? 'Cancelled' : 'Didn’t finish';
+      }
+    }
+    this.#recount(job);
+    this.#active = null;
+    this.#notify(job, true);
+    this.#pump();
+  }
+
+  /** Coalesce rapid progress updates; status changes go out immediately. */
+  #notify(job, force = false) {
+    this.#persist();
+    if (force) {
+      clearTimeout(this.#pendingNotify.get(job.id));
+      this.#pendingNotify.delete(job.id);
+      this.emit('job', JobManager.publicJob(job));
+      return;
+    }
+    if (this.#pendingNotify.has(job.id)) return;
+    this.#pendingNotify.set(
+      job.id,
+      setTimeout(() => {
+        this.#pendingNotify.delete(job.id);
+        this.emit('job', JobManager.publicJob(job));
+      }, 120),
+    );
+  }
+
+  #persist() {
+    this.#store.write([...this.#jobs.values()]);
+  }
+
+  #trimHistory() {
+    const finished = [...this.#jobs.values()].filter((j) => ['done', 'failed', 'cancelled'].includes(j.status));
+    const excess = this.#jobs.size - HISTORY_LIMIT;
+    for (let i = 0; i < excess && i < finished.length; i++) this.#jobs.delete(finished[i].id);
+  }
+}
+
+function humanMessage(m) {
+  return (
+    {
+      'Getting lyrics': 'Finding lyrics',
+      'Searching for song': 'Finding audio',
+      'Getting audio meta': 'Reading source',
+      Downloading: 'Downloading',
+      Converting: 'Converting',
+      'Embedding metadata': 'Tagging',
+      Done: 'Downloaded',
+      Skipped: 'Already in folder',
+      Error: 'Failed',
+    }[m] || m
+  );
+}
+
+function humanError(e) {
+  if (!e) return null;
+  if (/LookupError: No results found/i.test(e)) return 'No match found on YouTube Music.';
+  if (/HTTP Error 403/i.test(e)) return 'YouTube refused the download (403). Try updating yt-dlp.';
+  if (/Sign in to confirm/i.test(e)) return 'YouTube is asking for a sign-in. Try again later.';
+  if (/YT-DLP download error/i.test(e)) return 'The audio download failed partway through.';
+  if (/ffmpeg/i.test(e)) return 'Conversion failed (ffmpeg).';
+  return e.replace(/^[A-Za-z]+Error:\s*/, '').slice(0, 200);
+}
+
+export const jobs = new JobManager();
