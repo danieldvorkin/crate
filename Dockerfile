@@ -28,10 +28,14 @@ RUN apt-get update \
 # YouTube then force-skips all audio formats (SABR). 2.5.3 is verified good.
 COPY --from=denoland/deno:bin-2.5.3 /deno /usr/local/bin/deno
 
-# spotdl in its own venv, pinned to what Crate was built against
+# spotdl in its own venv, pinned to what Crate was built against.
+# Precompile every module to .pyc at build time: the app runs as `node`, which
+# can't write into this root-owned venv, so without prebuilt bytecode Python
+# would recompile the whole stack on *every* invocation — ~16s per call.
 RUN python3 -m venv /opt/spotdl \
  && /opt/spotdl/bin/pip install --no-cache-dir --upgrade pip \
- && /opt/spotdl/bin/pip install --no-cache-dir "spotdl==4.5.2" "yt-dlp>=2026.8.19"
+ && /opt/spotdl/bin/pip install --no-cache-dir "spotdl==4.5.2" "yt-dlp>=2026.8.19" \
+ && /opt/spotdl/bin/python -m compileall -q -j 0 /opt/spotdl/lib >/dev/null 2>&1 || true
 
 WORKDIR /app
 COPY package.json package-lock.json ./
