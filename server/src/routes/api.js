@@ -114,11 +114,13 @@ router.post(
     if (format && !FORMATS.includes(format)) return res.status(400).json({ error: 'Unknown format.' });
     if (bitrate && !BITRATES.includes(bitrate)) return res.status(400).json({ error: 'Unknown bitrate.' });
 
-    const destination = safeResolve(folder);
+    // Local mode confines the folder to the library up front; hosted mode uses
+    // an ephemeral per-job dir (jobs.create handles it).
+    if (!CAPABILITIES.hosted) safeResolve(folder);
     const job = jobs.create({
       tracks,
       source,
-      destination,
+      folder,
       settings: { ...settings, format: format || settings.format, bitrate: bitrate || settings.bitrate },
     });
     if (folder !== settings.lastFolder) updateSettings({ lastFolder: folder });
@@ -159,6 +161,7 @@ router.delete('/jobs/:id', (req, res) => {
 router.get('/jobs/:id/download', (req, res) => {
   const job = jobs.get(req.params.id);
   if (!job) return res.status(404).json({ error: 'No such download.' });
+  if (job.filesGone) return res.status(410).json({ error: 'These files were cleared from the server. Download them again to get a fresh copy.' });
   const files = job.tracks.filter((t) => t.path && (t.status === 'done' || t.status === 'skipped')).map((t) => t.path);
   if (!files.length) return res.status(404).json({ error: 'Nothing finished in this job yet.' });
   if (files.length === 1) return sendFile(res, files[0]);

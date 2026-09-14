@@ -44,7 +44,7 @@ function SleeveLive() {
 }
 
 function SleeveFrame({ hole, nav = false, status = null }) {
-  const { hosted, logout, auth } = useApp();
+  const { hosted, logout, auth, capabilities } = useApp();
   return (
     <header className="sleeve">
       <div className="sleeve__inner">
@@ -64,9 +64,11 @@ function SleeveFrame({ hole, nav = false, status = null }) {
             <NavLink to="/queue" className="sleeve__link">
               Queue
             </NavLink>
-            <NavLink to="/library" className="sleeve__link">
-              Library
-            </NavLink>
+            {capabilities.library !== false && (
+              <NavLink to="/library" className="sleeve__link">
+                Library
+              </NavLink>
+            )}
             <NavLink to="/settings" className="sleeve__link">
               Settings
             </NavLink>

@@ -9,6 +9,7 @@ import Library from './routes/Library.jsx';
 import Queue from './routes/Queue.jsx';
 import Search from './routes/Search.jsx';
 import Settings from './routes/Settings.jsx';
+import { Navigate } from 'react-router';
 import { AppProvider, useApp } from './store/app.jsx';
 import { JobsProvider, useJobs } from './store/jobs.jsx';
 
@@ -38,7 +39,7 @@ function NotFound() {
 }
 
 function Shell() {
-  const { auth } = useApp();
+  const { auth, capabilities } = useApp();
 
   if (auth === 'required') {
     return (

@@ -19,6 +19,14 @@ export const HOST = process.env.HOST || '127.0.0.1';
 // (no "Reveal in Finder", download buttons instead).
 export const HOSTED = Boolean(process.env.CRATE_PASSWORD);
 
+// Hosted downloads are ephemeral: they land here (the container's own disk,
+// NOT the persistent volume), get handed to the browser, then swept. This is
+// what keeps a hosted server from accumulating audio it has to pay to store.
+export const JOBS_TMP = process.env.CRATE_TMP_DIR || path.join(os.tmpdir(), 'crate-jobs');
+// How long a finished job's files stay on the server before the sweep removes
+// them. Long enough to re-grab a download, short enough to stay cheap.
+export const JOB_TTL_MS = Number(process.env.CRATE_JOB_TTL_MS) || 60 * 60 * 1000;
+
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 /**
@@ -47,4 +55,5 @@ export const BITRATES = ['auto', '128k', '192k', '256k', '320k', 'disable'];
 export const CAPABILITIES = Object.freeze({
   reveal: process.platform === 'darwin' && !HOSTED, // "Show in Finder"
   hosted: HOSTED,
+  library: !HOSTED, // hosted downloads are ephemeral, so there's no library to browse
 });

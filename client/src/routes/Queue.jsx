@@ -107,7 +107,7 @@ function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove, 
   const cover = activeTrack?.cover || job.source?.cover || job.tracks[0]?.cover;
   const canRetry = ['failed', 'cancelled', 'done'].includes(job.status) && job.tracks.some((t) => t.status === 'failed' || t.status === 'cancelled');
   const { counts } = job;
-  const canDownload = onDownload && job.status !== 'running' && job.status !== 'queued' && job.tracks.some((t) => t.path && (t.status === 'done' || t.status === 'skipped'));
+  const canDownload = onDownload && !job.filesGone && job.status !== 'running' && job.status !== 'queued' && job.tracks.some((t) => t.path && (t.status === 'done' || t.status === 'skipped'));
   const finishedCount = counts.done + counts.skipped + counts.failed;
 
   let summary;
@@ -137,6 +137,7 @@ function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove, 
               {job.options.bitrate && job.options.bitrate !== 'auto' && job.options.bitrate !== 'disable' ? ` ${job.options.bitrate}` : ''}
             </span>
             <span className="muted">{relativeTime(job.finishedAt || job.startedAt || job.createdAt)}</span>
+            {job.filesGone && <span className="muted">· cleared from server</span>}
           </div>
           <div className="job__dest" title={job.destination}>
             <Icon.Folder style={{ width: 12, height: 12, verticalAlign: -2, marginRight: 4 }} />

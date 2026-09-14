@@ -1,12 +1,25 @@
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
+import { HOSTED, JOBS_TMP, JOB_TTL_MS } from '../config.js';
+import { safeResolve } from './library.js';
 import { runWorker } from './python.js';
 import { getSettings, toDownloaderSettings } from './settings.js';
 import { JsonStore } from './store.js';
 
 const HISTORY_LIMIT = 100;
 const LOG_LIMIT = 200;
+const SWEEP_INTERVAL_MS = 10 * 60 * 1000;
+
+/** A folder name reduced to one safe path segment (hosted temp dirs). */
+function folderSegment(folder) {
+  return String(folder || '')
+    .replace(/[/\\:*?"<>|]/g, '-')
+    .replace(/\.\.+/g, '.')
+    .trim()
+    .slice(0, 120);
+}
 
 const STATUS_FOR_MESSAGE = {
   Done: 'done',
@@ -35,6 +48,7 @@ class JobManager extends EventEmitter {
   #store = new JsonStore('jobs.json');
   #active = null; // { job, child }
   #pendingNotify = new Map(); // jobId -> timer
+  #sweepTimer = null;
 
   constructor() {
     super();
@@ -46,7 +60,18 @@ class JobManager extends EventEmitter {
         job.finishedAt = job.finishedAt || new Date().toISOString();
         for (const t of job.tracks) if (t.status === 'active' || t.status === 'pending') t.status = 'cancelled';
       }
+      // Ephemeral files never survive a restart, so mark past hosted jobs as swept.
+      if (job.tempRoot) {
+        job.filesGone = true;
+        for (const t of job.tracks) t.path = null;
+      }
       this.#jobs.set(job.id, job);
+    }
+    if (HOSTED) {
+      fs.rmSync(JOBS_TMP, { recursive: true, force: true }); // clear any orphaned audio
+      fs.mkdirSync(JOBS_TMP, { recursive: true });
+      this.#sweepTimer = setInterval(() => this.#sweep(), SWEEP_INTERVAL_MS);
+      this.#sweepTimer.unref?.();
     }
   }
 
@@ -63,14 +88,27 @@ class JobManager extends EventEmitter {
     return { ...job, tracks: job.tracks.map(({ raw, ...t }) => t) };
   }
 
-  create({ tracks, source, destination, settings = getSettings() }) {
+  create({ tracks, source, folder = '', settings = getSettings() }) {
     if (!Array.isArray(tracks) || tracks.length === 0) {
       throw Object.assign(new Error('Pick at least one track.'), { status: 400 });
+    }
+    const id = crypto.randomBytes(6).toString('hex');
+
+    // Hosted: land in a per-job temp dir on ephemeral disk, swept after delivery.
+    // Local: land permanently in the chosen library subfolder — that's the point.
+    let destination;
+    let tempRoot = null;
+    if (HOSTED) {
+      tempRoot = path.join(JOBS_TMP, id);
+      const seg = folderSegment(folder);
+      destination = seg ? path.join(tempRoot, seg) : tempRoot;
+    } else {
+      destination = safeResolve(folder);
     }
     fs.mkdirSync(destination, { recursive: true });
 
     const job = {
-      id: crypto.randomBytes(6).toString('hex'),
+      id,
       createdAt: new Date().toISOString(),
       startedAt: null,
       finishedAt: null,
@@ -78,6 +116,9 @@ class JobManager extends EventEmitter {
       title: jobTitle(source, tracks),
       source: source || null,
       destination,
+      folder,
+      tempRoot,
+      filesGone: false,
       options: { format: settings.format, bitrate: settings.bitrate },
       tracks: tracks.map((t) => ({
         id: t.id || t.url,
@@ -132,7 +173,7 @@ class JobManager extends EventEmitter {
     return this.create({
       tracks,
       source: job.source,
-      destination: job.destination,
+      folder: job.folder ?? '',
       settings: { ...getSettings(), format: job.options.format, bitrate: job.options.bitrate },
     });
   }
@@ -141,6 +182,7 @@ class JobManager extends EventEmitter {
     const job = this.get(id);
     if (!job) return false;
     if (job.status === 'running') throw Object.assign(new Error('Cancel it first.'), { status: 409 });
+    this.#cleanupFiles(job);
     this.#jobs.delete(id);
     this.#persist();
     this.emit('removed', id);
@@ -150,11 +192,35 @@ class JobManager extends EventEmitter {
   clearFinished() {
     for (const [id, job] of this.#jobs) {
       if (['done', 'failed', 'cancelled'].includes(job.status)) {
+        this.#cleanupFiles(job);
         this.#jobs.delete(id);
         this.emit('removed', id);
       }
     }
     this.#persist();
+  }
+
+  /** Delete a hosted job's downloaded files from the server. No-op locally. */
+  #cleanupFiles(job) {
+    if (!job?.tempRoot) return;
+    try {
+      fs.rmSync(job.tempRoot, { recursive: true, force: true });
+    } catch (err) {
+      console.error(`Could not remove ${job.tempRoot}:`, err.message);
+    }
+    job.filesGone = true;
+    for (const t of job.tracks) t.path = null;
+  }
+
+  /** Periodically remove files for hosted jobs that finished over the TTL ago. */
+  #sweep() {
+    const now = Date.now();
+    for (const job of this.#jobs.values()) {
+      if (job.tempRoot && !job.filesGone && job.finishedAt && now - new Date(job.finishedAt).getTime() > JOB_TTL_MS) {
+        this.#cleanupFiles(job);
+        this.#notify(job, true);
+      }
+    }
   }
 
   // ------------------------------------------------------------ internals
