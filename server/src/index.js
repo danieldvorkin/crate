@@ -4,8 +4,11 @@ import express from 'express';
 import { CLIENT_DIST, HOST, HOSTED, PORT } from './config.js';
 import { requireAuth } from './lib/auth.js';
 import { detectEngine } from './lib/python.js';
+import { queryWorker } from './lib/query-worker.js';
 import { getSettings } from './lib/settings.js';
 import api from './routes/api.js';
+
+const HAS_SPOTIFY_CREDS = Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
 
 const app = express();
 app.disable('x-powered-by');
@@ -70,6 +73,14 @@ const server = app.listen(PORT, HOST, async () => {
     console.log('  ⚠ No Python with spotdl found. Set SPOTDL_PYTHON to the interpreter inside your spotdl venv.');
   }
   console.log('');
+
+  // Pre-warm the query worker so the first search doesn't pay the one-time
+  // spotdl import; if creds are present it forces the official API.
+  if (engine.ok) {
+    const officialFlag = HAS_SPOTIFY_CREDS ? ['--official', 'true'] : [];
+    queryWorker.configure(officialFlag);
+    queryWorker.request('ping', {}, { timeoutMs: 60_000 }).catch(() => {});
+  }
 });
 
 server.on('error', (err) => {
