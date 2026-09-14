@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import { BITRATES, CAPABILITIES, FORMATS } from '../config.js';
+import { BITRATES, CAPABILITIES, DATA_DIR, FORMATS } from '../config.js';
 import { authRequired, login, logout } from '../lib/auth.js';
 import { sendFile, sendZip } from '../lib/downloads.js';
 import { jobs } from '../lib/jobs.js';
@@ -173,6 +173,29 @@ router.get('/settings', (_req, res) => res.json(getSettings()));
 
 router.put('/settings', (req, res) => {
   res.json(updateSettings(req.body || {}));
+});
+
+// A cookies.txt exported from a logged-in music.youtube.com session. Stored
+// next to the other state so hosted deployments don't need shell access.
+const COOKIES_FILE = path.join(DATA_DIR, 'youtube-cookies.txt');
+const NETSCAPE_LINE = /^[^\t#]+\t(TRUE|FALSE)\t[^\t]*\t(TRUE|FALSE)\t\d+\t[^\t]+\t/m;
+
+router.post('/settings/cookies', (req, res) => {
+  const content = String(req.body?.content || '');
+  if (content.length > 1_000_000) return res.status(400).json({ error: 'That file is too big to be a cookies file.' });
+  if (!NETSCAPE_LINE.test(content)) {
+    return res.status(400).json({ error: 'That doesn’t look like a Netscape-format cookies.txt. Export it with a “cookies.txt” browser extension.' });
+  }
+  if (!/youtube\.com/i.test(content)) return res.status(400).json({ error: 'No youtube.com cookies in that file. Export it while on music.youtube.com.' });
+  fs.writeFileSync(COOKIES_FILE, content, { mode: 0o600 });
+  const cookies = content.split('\n').filter((l) => /youtube\.com/i.test(l) && !l.startsWith('#')).length;
+  res.json({ settings: updateSettings({ cookieFile: COOKIES_FILE }), cookies });
+});
+
+router.delete('/settings/cookies', (_req, res) => {
+  const current = getSettings().cookieFile;
+  if (current === COOKIES_FILE && fs.existsSync(COOKIES_FILE)) fs.unlinkSync(COOKIES_FILE);
+  res.json(updateSettings({ cookieFile: '' }));
 });
 
 // ------------------------------------------------------------- folders & library

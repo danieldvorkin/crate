@@ -41,6 +41,8 @@ export const api = {
 
   settings: () => request('GET', '/api/settings'),
   updateSettings: (patch) => request('PUT', '/api/settings', patch),
+  uploadCookies: (content) => request('POST', '/api/settings/cookies', { content }),
+  removeCookies: () => request('DELETE', '/api/settings/cookies'),
 
   folders: () => request('GET', '/api/folders'),
   createFolder: (name) => request('POST', '/api/folders', { name }),

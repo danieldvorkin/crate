@@ -46,7 +46,11 @@ export function TrackRow({ track, selectable = false, selected = false, onToggle
           </>
         ) : null}
       </div>
-      {live && track.error && <div className="track__error">{track.error}</div>}
+      {live && track.error && (
+        <div className="track__error" title={track.errorDetail || ''}>
+          {track.error}
+        </div>
+      )}
     </>
   );
 

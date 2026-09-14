@@ -179,6 +179,29 @@ function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove, 
       <div className="job__tracks" role="table">
         {open && job.tracks.map((t) => <TrackRow key={t.url} track={t} live />)}
       </div>
+      {open && <JobLog logs={job.logs} />}
     </article>
+  );
+}
+
+function JobLog({ logs }) {
+  const [show, setShow] = useState(false);
+  const lines = (logs || []).filter((l) => l.level === 'ERROR' || l.level === 'WARNING');
+  if (!lines.length) return null;
+  return (
+    <div className="job__log">
+      <button className="btn btn--ghost btn--sm" onClick={() => setShow((s) => !s)} aria-expanded={show}>
+        {show ? 'Hide' : 'Show'} log · {lines.length} {lines.length === 1 ? 'line' : 'lines'}
+      </button>
+      {show && (
+        <pre className="job__log-body">
+          {lines.map((l, i) => (
+            <div key={i}>
+              <span className={`job__log-level job__log-level--${l.level.toLowerCase()}`}>{l.level}</span> {l.message}
+            </div>
+          ))}
+        </pre>
+      )}
+    </div>
   );
 }

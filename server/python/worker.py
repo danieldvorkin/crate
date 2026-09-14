@@ -348,12 +348,24 @@ def cmd_download(args):
     original_notify_error = SongTracker.notify_error
 
     def notify_error(self, message, error, finish=False):
+        # spotdl wraps the real failure ("HTTP Error 403", "Sign in to confirm
+        # you're not a bot"…) in an AudioProviderError; walk the cause chain
+        # so the UI can show the reason that actually matters.
+        chain = []
+        seen = set()
+        current = error
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            chain.append(f"{current.__class__.__name__}: {str(current).strip().splitlines()[-1] if str(current).strip() else ''}")
+            current = current.__cause__ or current.__context__
         emit(
             {
                 "type": "song_error",
                 "url": self.song.url,
                 "message": message,
-                "error": f"{error.__class__.__name__}: {error}",
+                "error": chain[0] if chain else str(error),
+                "root": chain[-1] if chain else str(error),
+                "chain": chain,
             }
         )
         original_notify_error(self, message, error, finish)

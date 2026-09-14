@@ -229,7 +229,11 @@ class JobManager extends EventEmitter {
       }
       case 'song_error': {
         const t = byUrl.get(event.url);
-        if (t) t.error = humanError(event.error);
+        if (!t) return;
+        const root = event.root || event.error;
+        t.error = humanError(root, event.error);
+        t.errorDetail = (event.chain || [event.error]).join('\n  ← ');
+        job.logs.push({ level: 'ERROR', message: `${trackTitle(t)}: ${root}`, at: new Date().toISOString() });
         return;
       }
       case 'done': {
@@ -321,14 +325,24 @@ function humanMessage(m) {
   );
 }
 
-function humanError(e) {
-  if (!e) return null;
-  if (/LookupError: No results found/i.test(e)) return 'No match found on YouTube Music.';
-  if (/HTTP Error 403/i.test(e)) return 'YouTube refused the download (403). Try updating yt-dlp.';
-  if (/Sign in to confirm/i.test(e)) return 'YouTube is asking for a sign-in. Try again later.';
-  if (/YT-DLP download error/i.test(e)) return 'The audio download failed partway through.';
+/** Turn the innermost error into something a person can act on. */
+function humanError(root, outer = '') {
+  const e = `${root || ''} ${outer || ''}`;
+  if (!e.trim()) return null;
+  if (/No results found/i.test(e)) return 'No match found on YouTube Music.';
+  if (/Sign in to confirm|not a bot|bot check|cookies/i.test(e)) {
+    return 'YouTube is blocking this server’s IP address (bot check). Add a YouTube cookies file in Settings → YouTube Music cookies.';
+  }
+  if (/HTTP Error 403/i.test(e)) {
+    return 'YouTube refused the download (403). On a hosted server this usually means the IP is being blocked — add a YouTube cookies file in Settings. Locally, update yt-dlp.';
+  }
+  if (/HTTP Error 429|Too Many Requests/i.test(e)) return 'YouTube is rate-limiting this server (429). Wait a few minutes, or add a YouTube cookies file in Settings.';
+  if (/Video unavailable|Private video|has been removed/i.test(e)) return 'That source video isn’t available any more.';
   if (/ffmpeg/i.test(e)) return 'Conversion failed (ffmpeg).';
-  return e.replace(/^[A-Za-z]+Error:\s*/, '').slice(0, 200);
+  if (/YT-DLP download error/i.test(e)) return 'The audio download failed partway through.';
+  return String(root || outer)
+    .replace(/^[A-Za-z]+Error:\s*/, '')
+    .slice(0, 200);
 }
 
 export const jobs = new JobManager();

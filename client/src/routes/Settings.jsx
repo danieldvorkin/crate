@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { Icon } from '../components/Icons.jsx';
 import { useApp } from '../store/app.jsx';
 
 const OVERWRITE = [
@@ -9,19 +10,17 @@ const OVERWRITE = [
 ];
 
 export default function Settings() {
-  const { settings, engine, formats, bitrates, updateSettings, refreshStatus, refreshFolders, toast } = useApp();
+  const { settings, engine, formats, bitrates, updateSettings, refreshStatus, refreshFolders, toast, hosted } = useApp();
   const [libraryDir, setLibraryDir] = useState('');
-  const [cookieFile, setCookieFile] = useState('');
+  const [cookiesBusy, setCookiesBusy] = useState(false);
+  const fileRef = useRef(null);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
-    if (settings) {
-      setLibraryDir(settings.libraryDir);
-      setCookieFile(settings.cookieFile || '');
-    }
-  }, [settings?.libraryDir, settings?.cookieFile]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (settings) setLibraryDir(settings.libraryDir);
+  }, [settings?.libraryDir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!settings) return <main className="page" aria-busy="true" />;
 
@@ -54,6 +53,35 @@ export default function Settings() {
   }
 
   const bitrateDisabled = !['mp3', 'm4a', 'opus', 'ogg'].includes(settings.format);
+
+  async function uploadCookies(file) {
+    if (!file) return;
+    setCookiesBusy(true);
+    try {
+      const content = await file.text();
+      const { cookies } = await api.uploadCookies(content);
+      await updateSettings({}); // pull the fresh settings object into state
+      toast(`Cookies set — ${cookies} youtube.com cookies`);
+    } catch (err) {
+      toast(err.message, { kind: 'err', ttl: 8000 });
+    } finally {
+      setCookiesBusy(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  }
+
+  async function removeCookies() {
+    setCookiesBusy(true);
+    try {
+      await api.removeCookies();
+      await updateSettings({});
+      toast('Cookies removed');
+    } catch (err) {
+      toast(err.message, { kind: 'err' });
+    } finally {
+      setCookiesBusy(false);
+    }
+  }
 
   return (
     <main className="page">
@@ -129,31 +157,30 @@ export default function Settings() {
         <div className="settings-grid">
           <div className="settings-grid__label">
             YouTube Music cookies
-            <p>Optional. A Premium session unlocks 256 kbps sources instead of ~128 kbps.</p>
+            <p>
+              {hosted
+                ? 'Needed when YouTube blocks this server’s IP (“bot check” / 403). A Premium account also unlocks 256 kbps sources.'
+                : 'Optional. A Premium session unlocks 256 kbps sources instead of ~128 kbps.'}
+            </p>
           </div>
           <div className="settings-grid__control">
-            <form
-              className="settings-grid__row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save({ cookieFile }, cookieFile.trim() ? 'Cookies file set' : 'Cookies file cleared');
-              }}
-            >
-              <input
-                className="input input--mono"
-                value={cookieFile}
-                onChange={(e) => setCookieFile(e.target.value)}
-                placeholder="~/Downloads/music.youtube.com_cookies.txt"
-                spellCheck={false}
-                aria-label="Cookies file path"
-              />
-              <button className="btn btn--secondary" type="submit" disabled={saving || cookieFile === (settings.cookieFile || '')}>
-                Save
-              </button>
-            </form>
-            {errors.cookieFile && <div className="field__error">{errors.cookieFile}</div>}
+            <div className="settings-grid__row">
+              <input ref={fileRef} type="file" accept=".txt,text/plain" className="sr-only" id="cookies-file" onChange={(e) => uploadCookies(e.target.files?.[0])} />
+              <label htmlFor="cookies-file" className="btn btn--secondary" style={{ cursor: cookiesBusy ? 'wait' : 'pointer' }}>
+                {cookiesBusy ? <span className="spinner" /> : <Icon.Download style={{ transform: 'rotate(180deg)' }} />}
+                {settings.cookieFile ? 'Replace cookies.txt' : 'Upload cookies.txt'}
+              </label>
+              {settings.cookieFile && (
+                <>
+                  <span className="stamp stamp--done stamp--solid">Set</span>
+                  <button className="btn btn--ghost btn--sm btn--danger" onClick={removeCookies} disabled={cookiesBusy}>
+                    Remove
+                  </button>
+                </>
+              )}
+            </div>
             <div className="field__hint">
-              Export a Netscape-format cookies.txt while logged in to music.youtube.com (the “Get cookies.txt LOCALLY” extension works). Keep the file private — it’s your login.
+              In Chrome, install “Get cookies.txt LOCALLY”, open music.youtube.com while signed in, export, and upload the file here. It’s your login — the server stores it privately and only yt-dlp reads it.
             </div>
           </div>
         </div>

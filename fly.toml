@@ -1,50 +1,44 @@
-# Crate on Fly.io — one always-on machine with a volume for the library.
+# fly.toml app configuration file generated for create-backend on 2026-09-14T01:53:21-04:00
 #
-#   fly launch --copy-config --no-deploy      # creates the app (pick a name)
-#   fly volumes create crate_data --size 10 --region yyz
-#   fly secrets set CRATE_PASSWORD=... SPOTIFY_CLIENT_ID=... SPOTIFY_CLIENT_SECRET=...
-#   fly deploy
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
 #
-# Set `app` to whatever `fly launch` gave you.
 
-app = "crate"
-primary_region = "yyz"   # Toronto
+app = 'create-backend'
+primary_region = 'yyz'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  PORT = "3333"
-  HOST = "0.0.0.0"
-  CRATE_DATA_DIR = "/data/state"
-  CRATE_LIBRARY_DIR = "/data/library"
+  CRATE_DATA_DIR = '/data/state'
+  CRATE_LIBRARY_DIR = '/data/library'
+  HOST = '0.0.0.0'
+  PORT = '3333'
+
+[[mounts]]
+  source = 'crate_data'
+  destination = '/data'
 
 [http_service]
   internal_port = 3333
   force_https = true
-  # Never scale to zero: a download in progress must not be killed,
-  # and the SSE stream needs a live process to talk to.
-  auto_stop_machines = "off"
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
   [http_service.concurrency]
-    type = "requests"
-    soft_limit = 50
+    type = 'requests'
     hard_limit = 100
+    soft_limit = 50
 
   [[http_service.checks]]
-    grace_period = "20s"
-    interval = "30s"
-    method = "GET"
-    path = "/api/health"
-    timeout = "5s"
-
-[mounts]
-  source = "crate_data"
-  destination = "/data"
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '20s'
+    method = 'GET'
+    path = '/api/health'
 
 [[vm]]
-  memory = "1gb"
-  cpu_kind = "shared"
+  memory = '1gb'
   cpus = 1
+  memory_mb = 1024
