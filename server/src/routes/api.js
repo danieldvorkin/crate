@@ -83,11 +83,34 @@ router.get('/jobs', (_req, res) => {
   res.json(jobs.list().map((j) => jobs.constructor.publicJob(j)));
 });
 
+const SPOTIFY_CDN = /^https:\/\/(i\.scdn\.co|image-cdn-[a-z0-9-]+\.spotifycdn\.com|mosaic\.scdn\.co)\//;
+
+/**
+ * The client hands back the spotdl Song payload it got from /resolve so we
+ * don't have to re-resolve. It's still client input: anything the engine
+ * would *fetch* (cover art, audio source) gets pinned to known hosts, and
+ * anything it doesn't need is dropped.
+ */
+function sanitizeRaw(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const clean = { ...raw };
+  if (typeof clean.cover_url !== 'string' || !SPOTIFY_CDN.test(clean.cover_url)) clean.cover_url = null;
+  clean.download_url = null; // the engine finds its own source
+  clean.lyrics = null;
+  return clean;
+}
+
 router.post(
   '/jobs',
   wrap(async (req, res) => {
-    const { tracks, source, folder = '', format, bitrate } = req.body || {};
+    const { tracks: rawTracks, source, folder = '', format, bitrate } = req.body || {};
     const settings = getSettings();
+    if (!Array.isArray(rawTracks) || rawTracks.length > 500) return res.status(400).json({ error: 'Pick between 1 and 500 tracks.' });
+    const tracks = rawTracks.map((t) => ({
+      ...t,
+      cover: typeof t.cover === 'string' && SPOTIFY_CDN.test(t.cover) ? t.cover : null,
+      raw: sanitizeRaw(t.raw),
+    }));
     if (format && !FORMATS.includes(format)) return res.status(400).json({ error: 'Unknown format.' });
     if (bitrate && !BITRATES.includes(bitrate)) return res.status(400).json({ error: 'Unknown bitrate.' });
 
@@ -228,7 +251,7 @@ router.get(
 router.get('/library/stream', (req, res) => {
   const file = safeResolve(String(req.query.path || ''));
   if (!fs.existsSync(file)) return res.status(404).json({ error: 'That file is gone.' });
-  res.sendFile(file, { acceptRanges: true, cacheControl: false });
+  res.sendFile(file, { acceptRanges: true, cacheControl: false, dotfiles: 'deny' });
 });
 
 router.get('/library/download', (req, res) => {

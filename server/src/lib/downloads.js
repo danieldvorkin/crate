@@ -18,7 +18,7 @@ function safeName(name) {
 
 export function sendFile(res, file) {
   if (!fs.existsSync(file)) return res.status(404).json({ error: 'That file is gone.' });
-  res.download(file, path.basename(file));
+  res.download(file, path.basename(file), { dotfiles: 'deny' });
 }
 
 /**

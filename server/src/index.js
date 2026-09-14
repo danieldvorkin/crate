@@ -12,13 +12,35 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1); // Fly / Railway / nginx terminate TLS in front of us
 app.use(express.json({ limit: '5mb' }));
 
-app.use('/api', requireAuth, api);
+app.use('/api', localOriginGuard, requireAuth, api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'No such endpoint.' }));
 
 // Production: serve the built client and let React Router own the URL space.
 if (fs.existsSync(CLIENT_DIST)) {
   app.use(express.static(CLIENT_DIST, { index: false, maxAge: '1h' }));
   app.get(/^(?!\/api\/).*/, (_req, res) => res.sendFile(path.join(CLIENT_DIST, 'index.html')));
+}
+
+/**
+ * In local mode there is no password, so the only thing standing between a
+ * malicious web page and this API is the browser. Two checks close the gaps
+ * the browser leaves open (DNS rebinding, simple cross-site form posts):
+ * the Host header must be a loopback name, and state-changing requests must
+ * come from our own origin.
+ */
+function localOriginGuard(req, res, next) {
+  if (HOSTED) return next();
+  const host = (req.headers.host || '').replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
+    return res.status(403).json({ error: 'Crate only answers to localhost when it isn’t running in hosted mode.' });
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const site = req.headers['sec-fetch-site'];
+    const origin = req.headers.origin;
+    const crossSite = site === 'cross-site' || (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin));
+    if (crossSite) return res.status(403).json({ error: 'Cross-site requests aren’t allowed.' });
+  }
+  next();
 }
 
 // Errors: always JSON, never an HTML stack trace.
@@ -28,6 +50,12 @@ app.use((err, _req, res, _next) => {
   if (status >= 500) console.error(err);
   res.status(status).json({ error: err.message, fields: err.fields, trace: err.trace });
 });
+
+if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !HOSTED && !process.env.CRATE_ALLOW_OPEN) {
+  console.error(`\n  Refusing to listen on ${HOST} without CRATE_PASSWORD — that would put an unauthenticated downloader on the network.`);
+  console.error('  Set CRATE_PASSWORD, or CRATE_ALLOW_OPEN=1 if you really mean it (e.g. behind your own auth proxy).\n');
+  process.exit(1);
+}
 
 const server = app.listen(PORT, HOST, async () => {
   const engine = await detectEngine();

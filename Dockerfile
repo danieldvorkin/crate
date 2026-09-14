@@ -20,7 +20,7 @@ FROM node:22-bookworm-slim
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv ca-certificates curl \
+ && apt-get install -y --no-install-recommends ffmpeg python3 python3-venv ca-certificates curl gosu \
  && rm -rf /var/lib/apt/lists/*
 
 # Deno: yt-dlp needs a JS runtime for YouTube's signature challenge
@@ -37,6 +37,7 @@ COPY client/package.json client/
 COPY server/package.json server/
 RUN npm ci --omit=dev --ignore-scripts -w server
 COPY server server
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 COPY --from=client /app/client/dist client/dist
 
 ENV NODE_ENV=production \
@@ -47,11 +48,13 @@ ENV NODE_ENV=production \
     CRATE_LIBRARY_DIR=/data/library \
     PYTHONUNBUFFERED=1
 
-RUN mkdir -p /data/state /data/library
+RUN mkdir -p /data/state /data/library && chown -R node:node /data /app
 VOLUME ["/data"]
 EXPOSE 3333
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD curl -fsS http://localhost:3333/api/health || exit 1
 
+# Starts as root only long enough to chown the volume, then runs as `node`.
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "server/src/index.js"]

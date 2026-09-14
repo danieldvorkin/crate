@@ -9,14 +9,31 @@ const cacheStore = new JsonStore('library-cache.json');
 const cache = new Map(Object.entries(cacheStore.read({})));
 const MAX_DEPTH = 3;
 
-/** Resolve a user-supplied path and refuse anything outside the library. */
+/**
+ * Resolve a user-supplied path and refuse anything outside the library —
+ * including via symlinks, which is why the existing part of the path is
+ * passed through realpath before the check.
+ */
 export function safeResolve(p) {
-  const root = path.resolve(getSettings().libraryDir);
+  const root = realpathOr(path.resolve(getSettings().libraryDir));
   const abs = path.resolve(root, p || '');
-  if (abs !== root && !abs.startsWith(root + path.sep)) {
+  const real = realpathOr(abs);
+  const inside = (candidate) => candidate === root || candidate.startsWith(root + path.sep);
+  if (!inside(abs) || !inside(real)) {
     throw Object.assign(new Error('That path is outside the library folder.'), { status: 403 });
   }
-  return abs;
+  return real;
+}
+
+/** realpath of a path, or of its nearest existing ancestor joined with the rest. */
+function realpathOr(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    const parent = path.dirname(p);
+    if (parent === p) return p;
+    return path.join(realpathOr(parent), path.basename(p));
+  }
 }
 
 export function listFolders() {

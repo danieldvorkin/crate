@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BITRATES, FORMATS } from '../config.js';
+import { BITRATES, FORMATS, HOSTED } from '../config.js';
 import { JsonStore } from './store.js';
 
 const store = new JsonStore('settings.json');
@@ -12,6 +12,15 @@ function defaultLibraryDir() {
   const setTracks = path.join(home, 'SetTracks');
   if (fs.existsSync(setTracks)) return setTracks;
   return path.join(home, 'Music', 'Crate');
+}
+
+/** Hosted deployments can move the library around, but never outside this. */
+export const LIBRARY_CEILING = process.env.CRATE_LIBRARY_DIR ? path.resolve(expandHome(process.env.CRATE_LIBRARY_DIR)) : null;
+
+function insideCeiling(dir) {
+  if (!LIBRARY_CEILING) return true;
+  const abs = path.resolve(dir);
+  return abs === LIBRARY_CEILING || abs.startsWith(LIBRARY_CEILING + path.sep);
 }
 
 export const DEFAULTS = Object.freeze({
@@ -42,10 +51,14 @@ export function updateSettings(patch) {
   if (patch.libraryDir !== undefined) {
     const dir = expandHome(String(patch.libraryDir).trim());
     if (!dir) errors.libraryDir = 'Choose a folder.';
-    else {
+    else if (HOSTED && !insideCeiling(dir)) {
+      // On a shared server the password holder must stay inside the mounted
+      // library; anything else would expose the rest of the container.
+      errors.libraryDir = `On a hosted crate the library has to stay inside ${LIBRARY_CEILING}.`;
+    } else {
       try {
         fs.mkdirSync(dir, { recursive: true });
-        next.libraryDir = path.resolve(dir);
+        next.libraryDir = fs.realpathSync(dir);
       } catch (err) {
         errors.libraryDir = `Can't create that folder: ${err.message}`;
       }
