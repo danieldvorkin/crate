@@ -24,7 +24,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Deno: yt-dlp needs a JS runtime for YouTube's signature challenge
-COPY --from=denoland/deno:bin-2.2.11 /deno /usr/local/bin/deno
+# yt-dlp's challenge solver needs a supported Deno; 2.2.11 is too old and
+# YouTube then force-skips all audio formats (SABR). 2.5.3 is verified good.
+COPY --from=denoland/deno:bin-2.5.3 /deno /usr/local/bin/deno
 
 # spotdl in its own venv, pinned to what Crate was built against
 RUN python3 -m venv /opt/spotdl \

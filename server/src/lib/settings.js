@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BITRATES, FORMATS, HOSTED } from '../config.js';
+import fsExists from 'node:fs';
+import { BITRATES, COOKIES_FILE, FORMATS, HOSTED } from '../config.js';
 import { JsonStore } from './store.js';
 
 const store = new JsonStore('settings.json');
@@ -39,6 +40,10 @@ export const DEFAULTS = Object.freeze({
 });
 
 let current = { ...DEFAULTS, ...store.read({}) };
+
+// A cookies.txt dropped on the data volume (uploaded, or placed by an
+// operator) is picked up automatically so it survives restarts.
+if (!current.cookieFile && fsExists.existsSync(COOKIES_FILE)) current.cookieFile = COOKIES_FILE;
 
 export function getSettings() {
   return { ...current };

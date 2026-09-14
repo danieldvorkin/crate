@@ -9,6 +9,7 @@ export const ROOT = path.resolve(here, '..', '..');
 export const DATA_DIR = process.env.CRATE_DATA_DIR || path.join(ROOT, 'data');
 export const CLIENT_DIST = path.join(ROOT, 'client', 'dist');
 export const WORKER = path.join(ROOT, 'server', 'python', 'worker.py');
+export const COOKIES_FILE = path.join(DATA_DIR, 'youtube-cookies.txt');
 export const PORT = Number(process.env.PORT) || 3333;
 
 // Local by default. Containers and hosted deployments set HOST=0.0.0.0.

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import { BITRATES, CAPABILITIES, DATA_DIR, FORMATS } from '../config.js';
+import { BITRATES, CAPABILITIES, COOKIES_FILE, FORMATS } from '../config.js';
 import { authRequired, login, logout } from '../lib/auth.js';
 import { sendFile, sendZip } from '../lib/downloads.js';
 import { jobs } from '../lib/jobs.js';
@@ -200,7 +200,6 @@ router.put('/settings', (req, res) => {
 
 // A cookies.txt exported from a logged-in music.youtube.com session. Stored
 // next to the other state so hosted deployments don't need shell access.
-const COOKIES_FILE = path.join(DATA_DIR, 'youtube-cookies.txt');
 const NETSCAPE_LINE = /^[^\t#]+\t(TRUE|FALSE)\t[^\t]*\t(TRUE|FALSE)\t\d+\t[^\t]+\t/m;
 
 router.post('/settings/cookies', (req, res) => {
