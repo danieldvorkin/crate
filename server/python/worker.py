@@ -105,7 +105,7 @@ def init_spotify(config, prefer_official=None):
 # ---------------------------------------------------------------- status
 
 
-def cmd_status(_args):
+def build_status():
     import shutil
 
     import spotdl
@@ -116,16 +116,18 @@ def cmd_status(_args):
     config = load_spotdl_config()
     from spotdl.utils.config import SPOTIFY_OPTIONS
 
-    emit(
-        {
-            "type": "status",
-            "python": sys.version.split()[0],
-            "spotdl": spotdl.__version__,
-            "ffmpeg": ffmpeg,
-            "deno": str(get_deno_path()) if is_deno_installed() else None,
-            "ownSpotifyCredentials": config.get("client_id") != SPOTIFY_OPTIONS["client_id"],
-        }
-    )
+    return {
+        "type": "status",
+        "python": sys.version.split()[0],
+        "spotdl": spotdl.__version__,
+        "ffmpeg": ffmpeg,
+        "deno": str(get_deno_path()) if is_deno_installed() else None,
+        "ownSpotifyCredentials": config.get("client_id") != SPOTIFY_OPTIONS["client_id"],
+    }
+
+
+def cmd_status(_args):
+    emit(build_status())
 
 
 # ---------------------------------------------------------------- search
@@ -157,17 +159,15 @@ def _track_summary(t):
     }
 
 
-def cmd_search(args):
-    config = load_spotdl_config()
-    official = init_spotify(config, args.official)
+def do_search(query, limit, official):
     from spotdl.utils.spotify import SpotifyClient
 
     client = SpotifyClient()
-    limit = max(1, min(int(args.limit), 20))
+    limit = max(1, min(int(limit), 20))
     tracks, albums, playlists = [], [], []
 
     if official:
-        res = client.search(args.query, type="track,album,playlist", limit=limit)
+        res = client.search(query, type="track,album,playlist", limit=limit)
         for t in (res.get("tracks") or {}).get("items") or []:
             if t:
                 tracks.append(_track_summary(t))
@@ -203,21 +203,25 @@ def cmd_search(args):
             )
     else:
         # The free client only knows how to search tracks.
-        res = client.search(args.query, type="track")
+        res = client.search(query, type="track")
         for t in ((res.get("tracks") or {}).get("items") or [])[:limit]:
             if t:
                 tracks.append(_track_summary(t))
 
-    emit(
-        {
-            "type": "results",
-            "query": args.query,
-            "official": official,
-            "tracks": tracks,
-            "albums": albums,
-            "playlists": playlists,
-        }
-    )
+    return {
+        "type": "results",
+        "query": query,
+        "official": official,
+        "tracks": tracks,
+        "albums": albums,
+        "playlists": playlists,
+    }
+
+
+def cmd_search(args):
+    config = load_spotdl_config()
+    official = init_spotify(config, args.official)
+    emit(do_search(args.query, args.limit, official))
 
 
 # ---------------------------------------------------------------- resolve
@@ -242,20 +246,17 @@ def _simple_song(song):
     }
 
 
-def cmd_resolve(args):
-    config = load_spotdl_config()
-    init_spotify(config, args.official)
+def do_resolve(config, raw_url):
     from spotdl.types.album import Album
     from spotdl.types.artist import Artist
     from spotdl.types.playlist import Playlist
     from spotdl.types.song import Song
     from spotdl.utils.search import get_simple_songs
 
-    url = re.sub(r"/intl-\w+/", "/", args.url.strip())
+    url = re.sub(r"/intl-\w+/", "/", raw_url.strip())
     match = SPOTIFY_KIND.search(url)
     if not match:
-        emit({"type": "error", "message": "That isn't a Spotify track, album, playlist, or artist link."})
-        return
+        return {"type": "error", "message": "That isn't a Spotify track, album, playlist, or artist link."}
     kind = match.group(1)
     clean_url = f"https://open.spotify.com/{kind}/{match.group(2)}"
 
@@ -299,13 +300,56 @@ def cmd_resolve(args):
             emit({"type": "log", "level": "WARNING", "message": f"List metadata unavailable: {exc}"})
             source.setdefault("name", songs[0].list_name if songs else kind.title())
 
-    emit(
-        {
-            "type": "resolved",
-            "source": {**source, "count": len(songs), "duration": sum((s.duration or 0) for s in songs)},
-            "songs": [_simple_song(s) for s in songs],
-        }
-    )
+    return {
+        "type": "resolved",
+        "source": {**source, "count": len(songs), "duration": sum((s.duration or 0) for s in songs)},
+        "songs": [_simple_song(s) for s in songs],
+    }
+
+
+def cmd_resolve(args):
+    config = load_spotdl_config()
+    init_spotify(config, args.official)
+    emit(do_resolve(config, args.url))
+
+
+def cmd_serve(args):
+    """
+    Long-lived query worker: import spotdl and init the Spotify client once,
+    then answer newline-delimited JSON commands from stdin. This is what keeps
+    search/resolve/status snappy — the ~2s import cost is paid once, not per call.
+
+    Each request: {"id": <n>, "cmd": "search|resolve|status|ping", ...}
+    Each reply is tagged with the same "id".
+    """
+    config = load_spotdl_config()
+    official = init_spotify(config, args.official)
+    emit({"type": "ready", "official": official})
+
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        rid = req.get("id")
+        cmd = req.get("cmd")
+        try:
+            if cmd == "search":
+                result = do_search(req.get("query", ""), req.get("limit", 8), official)
+            elif cmd == "resolve":
+                result = do_resolve(config, req.get("url", ""))
+            elif cmd == "status":
+                result = build_status()
+            elif cmd == "ping":
+                result = {"type": "pong"}
+            else:
+                result = {"type": "error", "message": f"Unknown command: {cmd}"}
+        except Exception as exc:  # one bad request must not kill the worker
+            result = {"type": "error", "message": str(exc) or exc.__class__.__name__, "trace": tb.format_exc()}
+        emit({**result, "id": rid})
 
 
 # ---------------------------------------------------------------- download
@@ -459,12 +503,14 @@ def main():
     p.add_argument("--url", required=True)
     sub.add_parser("download")
     sub.add_parser("install-deno")
+    sub.add_parser("serve")
 
     args = parser.parse_args()
     setup_logging(args.log_level)
 
     try:
         {
+            "serve": cmd_serve,
             "status": cmd_status,
             "search": cmd_search,
             "resolve": cmd_resolve,

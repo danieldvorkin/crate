@@ -7,6 +7,7 @@ import { sendFile, sendZip } from '../lib/downloads.js';
 import { jobs } from '../lib/jobs.js';
 import { coverFor, createFolder, listFolders, safeResolve, scanLibrary } from '../lib/library.js';
 import { detectEngine, getEngineStatus, workerResult } from '../lib/python.js';
+import { queryWorker } from '../lib/query-worker.js';
 import { getSettings, updateSettings } from '../lib/settings.js';
 
 const router = Router();
@@ -29,6 +30,12 @@ function officialFlag() {
 
 const SEARCH_TIMEOUT_MS = 45_000;
 const RESOLVE_TIMEOUT_MS = 180_000; // big playlists legitimately take a while
+
+/** Run a search/resolve/status on the warm worker, keeping it configured. */
+function query(cmd, payload, opts) {
+  queryWorker.configure(officialFlag());
+  return queryWorker.request(cmd, payload, opts);
+}
 
 // ------------------------------------------------------------- health & auth
 
@@ -70,11 +77,13 @@ router.get(
     const uri = q.match(SPOTIFY_URI);
     const url = uri ? `https://open.spotify.com/${uri[1]}/${uri[2]}` : q.match(SPOTIFY_URL)?.[0];
     if (url) {
-      const result = await workerResult([...officialFlag(), 'resolve', '--url', `https://${url.replace(/^https?:\/\//, '')}`], 'resolved', { timeoutMs: RESOLVE_TIMEOUT_MS });
+      const result = await query('resolve', { url: `https://${url.replace(/^https?:\/\//, '')}` }, { timeoutMs: RESOLVE_TIMEOUT_MS });
+      if (result.type === 'error') return res.status(400).json({ error: result.message });
       return res.json({ mode: 'resolved', source: result.source, songs: result.songs });
     }
 
-    const result = await workerResult([...officialFlag(), 'search', '--query', q, '--limit', '8'], 'results', { timeoutMs: SEARCH_TIMEOUT_MS });
+    const result = await query('search', { query: q, limit: 8 }, { timeoutMs: SEARCH_TIMEOUT_MS });
+    if (result.type === 'error') throw new Error(result.message);
     res.json({ mode: 'search', query: q, official: result.official, tracks: result.tracks, albums: result.albums, playlists: result.playlists });
   }),
 );
@@ -84,7 +93,8 @@ router.get(
   wrap(async (req, res) => {
     const url = String(req.query.url || '').trim();
     if (!SPOTIFY_URL.test(url)) return res.status(400).json({ error: 'That isn’t a Spotify link.' });
-    const result = await workerResult([...officialFlag(), 'resolve', '--url', url], 'resolved', { timeoutMs: RESOLVE_TIMEOUT_MS });
+    const result = await query('resolve', { url }, { timeoutMs: RESOLVE_TIMEOUT_MS });
+    if (result.type === 'error') return res.status(400).json({ error: result.message });
     res.json({ source: result.source, songs: result.songs });
   }),
 );
