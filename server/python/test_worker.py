@@ -66,5 +66,49 @@ class ResolveFallback(unittest.TestCase):
         self.free.assert_not_called()
 
 
+class FakeDownloader:
+    """Lands a song only while the first audio source is one it's on."""
+
+    def __init__(self, sources):
+        self.audio_providers = list(sources)
+        self.errors = []
+        self.passes = []
+
+    def download_multiple_songs(self, songs):
+        self.passes.append((self.audio_providers[0], [s.url for s in songs]))
+        return [(s, f"/{s.url}.mp3" if self.audio_providers[0] in s.on else None) for s in songs]
+
+
+def song(url, *on):
+    return SimpleNamespace(url=url, on=set(on))
+
+
+class DownloadRetries(unittest.TestCase):
+    def setUp(self):
+        self.sleep = mock.Mock()
+        mock.patch.object(worker, "emit").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_retry_starts_from_the_next_source(self):
+        d = FakeDownloader(["youtube-music", "piped", "soundcloud"])
+        results = worker._download_with_retries(d, [song("a", "youtube-music"), song("b", "piped")], sleep=self.sleep)
+        self.assertEqual({s.url: p for s, p in results}, {"a": "/a.mp3", "b": "/b.mp3"})
+        self.assertEqual(d.passes, [("youtube-music", ["a", "b"]), ("piped", ["b"])])
+        self.sleep.assert_called_once_with(2)
+
+    def test_gives_up_after_one_pass_per_attempt(self):
+        d = FakeDownloader(["youtube-music", "piped", "soundcloud"])
+        results = worker._download_with_retries(d, [song("gone")], sleep=self.sleep)
+        self.assertIsNone(results[0][1])
+        self.assertEqual([src for src, _ in d.passes], ["youtube-music", "piped", "soundcloud"])
+
+    def test_clean_run_never_retries_or_reorders(self):
+        d = FakeDownloader(["youtube-music", "piped"])
+        worker._download_with_retries(d, [song("a", "youtube-music")], sleep=self.sleep)
+        self.assertEqual(len(d.passes), 1)
+        self.sleep.assert_not_called()
+        self.assertEqual(d.audio_providers, ["youtube-music", "piped"])
+
+
 if __name__ == "__main__":
     unittest.main()

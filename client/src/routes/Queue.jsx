@@ -112,7 +112,10 @@ function JobCard({ job, root, defaultOpen = false, onCancel, onRetry, onRemove, 
 
   let summary;
   if (job.status === 'running') summary = `${finishedCount} of ${counts.total}`;
-  else if (job.status === 'queued') summary = `${plural(counts.total, 'track')} waiting`;
+  else if (job.status === 'queued')
+    summary = job.notBefore
+      ? `Retrying ${plural(counts.total, 'track')} at ${new Date(job.notBefore).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+      : `${plural(counts.total, 'track')} waiting`;
   else {
     const bits = [];
     if (counts.done) bits.push(`${counts.done} downloaded`);

@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import threading
+import time
 import traceback as tb
 
 _lock = threading.Lock()
@@ -458,13 +459,27 @@ def cmd_download(args):
 
     emit({"type": "count", "total": len(songs)})
 
-    # YouTube Music's search API occasionally hands a datacenter IP an empty
-    # body (JSONDecodeError / StopIteration) or throttles a download. These are
-    # transient, so retry the tracks that produced no file — already-downloaded
-    # ones are skipped, and a genuinely unavailable track just fails fast again.
-    import time
+    results = _download_with_retries(downloader, songs)
+    emit(
+        {
+            "type": "done",
+            "results": [{"url": song.url, "path": str(path) if path else None} for song, path in results],
+            "errors": [f"{song.url} - failed after {MAX_ATTEMPTS} attempts" for song, path in results if path is None],
+        }
+    )
 
-    MAX_ATTEMPTS = 3
+
+MAX_ATTEMPTS = 3
+
+
+def _download_with_retries(downloader, songs, sleep=time.sleep):
+    """
+    YouTube Music's search API occasionally hands a datacenter IP an empty
+    body (JSONDecodeError / StopIteration) or throttles a download, and a
+    source can pick an upload that's gone ("This video is not available").
+    So retry the tracks that produced no file, each pass starting from the
+    next audio source; already-downloaded ones are skipped.
+    """
     results_by_url = {}
     pending = songs
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -481,16 +496,9 @@ def cmd_download(args):
                 "message": f"Retrying {len(pending)} track(s) that didn't land (attempt {attempt + 1}/{MAX_ATTEMPTS})",
             }
         )
-        time.sleep(2 * attempt)
-
-    results = list(results_by_url.values())
-    emit(
-        {
-            "type": "done",
-            "results": [{"url": song.url, "path": str(path) if path else None} for song, path in results],
-            "errors": [f"{song.url} - failed after {MAX_ATTEMPTS} attempts" for song, path in results if path is None],
-        }
-    )
+        downloader.audio_providers.append(downloader.audio_providers.pop(0))
+        sleep(2 * attempt)
+    return list(results_by_url.values())
 
 
 # ---------------------------------------------------------------- deno
