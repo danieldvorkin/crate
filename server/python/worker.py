@@ -247,11 +247,8 @@ def _simple_song(song):
 
 
 def do_resolve(config, raw_url):
-    from spotdl.types.album import Album
-    from spotdl.types.artist import Artist
-    from spotdl.types.playlist import Playlist
-    from spotdl.types.song import Song
-    from spotdl.utils.search import get_simple_songs
+    from spotdl.utils.spotify import SpotifyClient
+    from spotipy.exceptions import SpotifyException
 
     url = re.sub(r"/intl-\w+/", "/", raw_url.strip())
     match = SPOTIFY_KIND.search(url)
@@ -259,6 +256,31 @@ def do_resolve(config, raw_url):
         return {"type": "error", "message": "That isn't a Spotify track, album, playlist, or artist link."}
     kind = match.group(1)
     clean_url = f"https://open.spotify.com/{kind}/{match.group(2)}"
+
+    try:
+        return _lookup(config, kind, clean_url)
+    except SpotifyException as exc:
+        if not SpotifyClient.is_using_official_api():
+            raise
+        # The Web API 404s Spotify-made playlists (radios, mixes, editorial) for apps registered
+        # after Nov 2024; spotdl's free client reads them from the web player instead.
+        emit({"type": "log", "level": "WARNING", "message": f"Official API refused {kind}, retrying without it: {exc}"})
+        from SpotipyFree import Spotify as FreeSpotify
+
+        official = SpotifyClient._instance
+        SpotifyClient._instance = FreeSpotify()  # safe: the worker serves one request at a time
+        try:
+            return _lookup(config, kind, clean_url)
+        finally:
+            SpotifyClient._instance = official
+
+
+def _lookup(config, kind, clean_url):
+    from spotdl.types.album import Album
+    from spotdl.types.artist import Artist
+    from spotdl.types.playlist import Playlist
+    from spotdl.types.song import Song
+    from spotdl.utils.search import get_simple_songs
 
     source = {"kind": kind, "url": clean_url}
     if kind == "track":
