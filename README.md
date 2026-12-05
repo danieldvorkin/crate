@@ -38,9 +38,76 @@
 
 <br>
 
-## Run it on your Mac
+## Set it up with an assistant
 
-You need **Node 20+**, **Python 3.9+**, and **ffmpeg** (`brew install ffmpeg`). Then, once, give Crate a Python environment with spotdl in it:
+Don't want to install it by hand? Let an AI assistant do it.
+
+1. Open [Claude Code](https://claude.com/claude-code) in a terminal (`claude`), or any assistant that can run commands. A chat-only assistant such as Claude.ai or ChatGPT works too; it gives you one command at a time.
+2. Expand the prompt below, copy it with the copy button, and paste it in.
+3. The assistant checks your machine, installs what's missing (asking first), and starts Crate at <http://localhost:4545>. It then helps with Spotify keys and a first download.
+
+<details>
+<summary><b>Copy-paste prompt</b> · install and run Crate locally</summary>
+
+```text
+Install Crate on this computer and get it running locally.
+
+Crate (https://github.com/danieldvorkin/crate) is a self-hosted web app that turns Spotify
+links into tagged audio files using the spotdl engine: a Node server, a React client and a
+Python worker.
+
+How to work:
+- If you can run commands here, run them yourself one step at a time and check each result
+  before moving on. If you can't, give me one command at a time and wait for my output.
+- Before installing anything system-wide, tell me what and why, and wait for my OK.
+- Don't change Crate's code. If something looks like a bug in Crate itself, show me the exact
+  error and stop.
+- Never ask me to paste a Spotify client secret or any password into this chat.
+
+Steps:
+1. Check the OS. macOS and Linux are supported; on Windows, use WSL (Ubuntu).
+2. Make sure Node.js 20+, Python 3.9+, git and ffmpeg are installed. Install only what's
+   missing (Homebrew on macOS, the package manager on Linux).
+3. Give spotdl its own Python environment:
+     python3 -m venv ~/spotdl_venv
+     ~/spotdl_venv/bin/pip install spotdl
+4. Get Crate and its dependencies:
+     git clone https://github.com/danieldvorkin/crate ~/crate
+     cd ~/crate && npm install
+5. Start it with `npm run dev` from ~/crate and leave it running (in the background if you
+   are an agent). Wait for "Crate server → http://127.0.0.1:3333", then open
+   http://localhost:4545.
+6. Check the engine: `curl -s http://127.0.0.1:3333/api/status` should show "ok": true with
+   paths for ffmpeg and deno. If deno is null, tell me to click Settings → Engine →
+   Install Deno in the app.
+7. Optional, for album and playlist search: walk me through creating an app at
+   https://developer.spotify.com/dashboard (redirect URI http://127.0.0.1:9900/, Web API
+   ticked). If ~/.spotdl/config.json doesn't exist, create it with
+   `~/spotdl_venv/bin/spotdl --generate-config`. I'll put client_id and client_secret into
+   that file myself. Then restart `npm run dev`.
+8. Finish with a test: paste a Spotify playlist link into Crate's search, untick all but one
+   track, download it, and confirm the file landed.
+
+Good to know if something fails:
+- Crate looks for Python in $SPOTDL_PYTHON, ~/spotdl_venv, ~/spotdl_venv_312, ~/.venv/spotdl,
+  pipx's spotdl venv, then python3. Set SPOTDL_PYTHON to the venv's python if needed.
+- Ports: server 3333, dev client 4545. If one is taken, show me what's using it and ask
+  before stopping anything.
+- Downloads go to ~/SetTracks if that folder exists, otherwise ~/Music/Crate (Settings
+  changes it).
+- Audio comes from YouTube Music, then Piped, then SoundCloud. Random failures retry on their
+  own; failures blocked on purpose (removed, private, region-locked, no match) don't.
+- YouTube 403 or "confirm you're not a bot": upload a YouTube cookies.txt in Settings.
+- Settings, job history and logs live in ~/crate/data.
+```
+
+</details>
+
+<br>
+
+## Run it yourself
+
+On macOS or Linux (Windows: WSL), you need **Node 20+**, **Python 3.9+**, and **ffmpeg** (`brew install ffmpeg` or your package manager). Then, once, give Crate a Python environment with spotdl in it:
 
 ```bash
 python3 -m venv ~/spotdl_venv
@@ -70,7 +137,7 @@ Links work without keys. Keys add **albums and playlists to search**; without th
 1. Go to <https://developer.spotify.com/dashboard> → **Create app**.
 2. Give it any name and description. Under **Redirect URIs**, add `http://127.0.0.1:9900/`. Crate never uses it, but the form requires one, and Spotify rejects `localhost`.
 3. Tick **Web API**, accept the terms, and save.
-4. From the app's **Settings**, copy the Client ID and Client secret into `~/.spotdl/config.json` as `client_id` and `client_secret`.
+4. From the app's **Settings**, copy the Client ID and Client secret into `~/.spotdl/config.json` as `client_id` and `client_secret`. If the file doesn't exist yet, `~/spotdl_venv/bin/spotdl --generate-config` creates it. Restart Crate afterwards.
 
 Spotify's own playlists (radios, Daily Mixes, "This Is …", editorial lists) return 404 from the Web API to any app registered after November 2024. Crate notices and reads them from Spotify's web player instead, so those links still work.
 
@@ -86,7 +153,7 @@ Spotify only provides the track list. The audio comes from public sources, tried
 | 2 | **Piped** | The same YouTube uploads through a different front door. Same audio, and it still answers when YouTube Music's search is throttled. |
 | 3 | **SoundCloud** | Mostly label and artist accounts. AAC 160 kbps. The last resort for underground releases. |
 
-Set the order in `~/.spotdl/config.json`:
+That's Crate's default. To use a different order, set it in `~/.spotdl/config.json`. Crate replaces only spotdl's own default (YouTube Music alone); any order you choose is used as written.
 
 ```json
 "audio_providers": ["youtube-music", "piped", "soundcloud"]
@@ -102,7 +169,7 @@ Crate separates failures that are random from ones that are blocked on purpose.
 
 **Inside a job**, every track that didn't land gets up to three passes. Each pass starts from the next source, so a dead upload on YouTube Music becomes a Piped or SoundCloud download.
 
-**After a job**, the tracks that failed for a random reason go back in the queue automatically: after 1 minute, then 5, then 15. The queue shows them as *Retrying 4 tracks at 9:41 PM*. Random means timeouts, throttling (403, 429), a download that dropped partway, a conversion error, or a worker crash.
+**After a job**, the tracks that failed for a random reason go back in the queue automatically: after 1 minute, then 5, then 15. The queue shows them as *Retrying 4 tracks at 9:41 PM*, and a waiting retry survives a server restart. Random means timeouts, throttling (403, 429), a download that dropped partway, a conversion error, or a worker crash.
 
 **Blocked on purpose** is not retried, because the answer won't change:
 
@@ -151,7 +218,7 @@ cp .env.example .env       # password + Spotify credentials
 docker compose up -d --build
 ```
 
-A VPS, a home server, a Raspberry Pi. Put TLS in front (Caddy, nginx, Cloudflare Tunnel). The image is Node 22, Python 3.11 with spotdl 4.5.2, ffmpeg, and Deno. It runs as `node`, so the source order above goes in `/home/node/.spotdl/config.json`. Without that file, spotdl uses YouTube Music only.
+A VPS, a home server, a Raspberry Pi. Put TLS in front (Caddy, nginx, Cloudflare Tunnel). The image is Node 22, Python 3.11 with spotdl 4.5.2, ffmpeg, and Deno.
 
 ### When YouTube blocks the server
 
@@ -162,45 +229,6 @@ YouTube challenges datacenter IPs, and a failed track will say so ("bot check", 
 ## About sound quality
 
 Every source above is lossy, and none is better than about 160 kbps without a Premium account. Crate's 320 kbps MP3 is a faithful transcode of that source. It's the right encode for DJ software and adds no extra loss, but it can't add detail that wasn't there. A YouTube Music Premium cookies file raises the YouTube source to 256 kbps. The library lists each file's real bitrate, so you know what you have.
-
-<br>
-
-## Ask an assistant
-
-Stuck on setup, a failing track, or a deploy? Copy this into Claude, ChatGPT, or any assistant, then fill in the last three lines.
-
-<details>
-<summary><b>Copy-paste prompt</b> · Crate setup &amp; troubleshooting</summary>
-
-```text
-You are helping me run Crate (github.com/danieldvorkin/crate), a self-hosted web app
-that turns Spotify links into tagged audio files using the spotdl engine.
-
-How Crate works:
-- Node server (Express, port 3333) + React client (Vite dev server, port 4545).
-- server/python/worker.py is a JSON-lines bridge over spotdl 4.5.2; the server spawns it
-  for search/resolve (one long-lived process) and once per download job.
-- Python: first of $SPOTDL_PYTHON, ~/spotdl_venv, ~/spotdl_venv_312, ~/.venv/spotdl,
-  pipx's spotdl venv, python3. Needs ffmpeg; YouTube also needs Deno (Settings → Engine).
-- Spotify keys and the audio source order live in ~/.spotdl/config.json
-  (client_id, client_secret, audio_providers). Hosted: SPOTIFY_CLIENT_ID /
-  SPOTIFY_CLIENT_SECRET env vars, CRATE_PASSWORD turns on the password gate.
-- Spotify-made playlists 404 on the Web API; Crate falls back to the web player.
-- Sources, in order: youtube-music → piped → soundcloud. Each in-job retry starts from the
-  next source. Random failures re-queue automatically after 1, 5, 15 minutes; failures
-  blocked by design (unavailable, private, region/age-locked, bot check, no match) don't.
-- YouTube 403 / "not a bot" on a server → upload a cookies.txt in Settings.
-- Settings, job history and logs: data/ (CRATE_DATA_DIR when hosted).
-
-Rules: ask for the exact error text before guessing. Prefer Crate's Settings page over
-editing files. Never ask me to paste my Spotify client secret or my CRATE_PASSWORD.
-
-My setup (Mac / Linux / Docker / Fly.io):
-What I'm trying to do:
-What happens instead (paste the error or the failed track's reason):
-```
-
-</details>
 
 <br>
 

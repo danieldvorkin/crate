@@ -56,7 +56,8 @@ class JobManager extends EventEmitter {
     super();
     this.setMaxListeners(50);
     for (const job of this.#store.read([])) {
-      if (job.status === 'running' || job.status === 'queued') {
+      // A waiting automatic retry hasn't started, so it survives a restart; anything else in flight is interrupted.
+      if (job.status === 'running' || (job.status === 'queued' && !job.notBefore)) {
         job.status = 'failed';
         job.error = 'Interrupted by a server restart. Retry to pick up where it left off.';
         job.finishedAt = job.finishedAt || new Date().toISOString();
@@ -75,6 +76,11 @@ class JobManager extends EventEmitter {
       this.#sweepTimer = setInterval(() => this.#sweep(), SWEEP_INTERVAL_MS);
       this.#sweepTimer.unref?.();
     }
+  }
+
+  /** Start the queue once the engine is known, picking up retries that waited through a restart. */
+  resume() {
+    this.#pump();
   }
 
   list() {
@@ -190,10 +196,7 @@ class JobManager extends EventEmitter {
     });
   }
 
-  /**
-   * Queue another pass, after a wait, for tracks that failed for a transient reason.
-   * shortcut: a server restart still marks waiting retries "Interrupted"; persist notBefore across restarts if that bites.
-   */
+  /** Queue another pass, after a wait, for tracks that failed for a transient reason. */
   #autoRetry(job) {
     const plan = autoRetryPlan(job);
     if (!plan) return;
