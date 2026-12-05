@@ -66,20 +66,20 @@ How to work:
 
 Steps:
 1. Check the OS. macOS and Linux are supported; on Windows, use WSL (Ubuntu).
-2. Make sure Node.js 20+, Python 3.9+, git and ffmpeg are installed. Install only what's
+2. Make sure Node.js 20+, Python 3.10–3.14, git and ffmpeg are installed. Install only what's
    missing (Homebrew on macOS, the package manager on Linux).
 3. Give spotdl its own Python environment:
      python3 -m venv ~/spotdl_venv
-     ~/spotdl_venv/bin/pip install spotdl
+     ~/spotdl_venv/bin/pip install "spotdl==4.5.2"
 4. Get Crate and its dependencies:
      git clone https://github.com/danieldvorkin/crate ~/crate
      cd ~/crate && npm install
 5. Start it with `npm run dev` from ~/crate and leave it running (in the background if you
    are an agent). Wait for "Crate server → http://127.0.0.1:3333", then open
    http://localhost:4545.
-6. Check the engine: `curl -s http://127.0.0.1:3333/api/status` should show "ok": true with
-   paths for ffmpeg and deno. If deno is null, tell me to click Settings → Engine →
-   Install Deno in the app.
+6. Check the engine: in `curl -s http://127.0.0.1:3333/api/status`, the "engine" object
+   should have "ok": true and paths for "ffmpeg" and "deno". If deno is null, tell me to
+   click Settings → Engine → Install Deno in the app.
 7. Optional, for album and playlist search: walk me through creating an app at
    https://developer.spotify.com/dashboard (redirect URI http://127.0.0.1:9900/, Web API
    ticked). If ~/.spotdl/config.json doesn't exist, create it with
@@ -107,11 +107,11 @@ Good to know if something fails:
 
 ## Run it yourself
 
-On macOS or Linux (Windows: WSL), you need **Node 20+**, **Python 3.9+**, and **ffmpeg** (`brew install ffmpeg` or your package manager). Then, once, give Crate a Python environment with spotdl in it:
+On macOS or Linux (Windows: WSL), you need **Node 20+**, **Python 3.10–3.14**, and **ffmpeg** (`brew install ffmpeg` or your package manager). Then, once, give Crate a Python environment with spotdl in it:
 
 ```bash
 python3 -m venv ~/spotdl_venv
-~/spotdl_venv/bin/pip install spotdl
+~/spotdl_venv/bin/pip install "spotdl==4.5.2"
 ```
 
 Crate finds that venv automatically. It also checks `~/spotdl_venv_312`, `~/.venv/spotdl`, pipx, then plain `python3`. If spotdl lives somewhere else, set `SPOTDL_PYTHON=/path/to/python`. **Settings → Engine** shows what Crate found and what's missing.
@@ -153,7 +153,7 @@ Spotify only provides the track list. The audio comes from public sources, tried
 | 2 | **Piped** | The same YouTube uploads through a different front door. Same audio, and it still answers when YouTube Music's search is throttled. |
 | 3 | **SoundCloud** | Mostly label and artist accounts. AAC 160 kbps. The last resort for underground releases. |
 
-That's Crate's default. To use a different order, set it in `~/.spotdl/config.json`. Crate replaces only spotdl's own default (YouTube Music alone); any order you choose is used as written.
+That's Crate's default. To use a different order, set it in `~/.spotdl/config.json`; any order you choose is used as written. The one exception is YouTube Music on its own: that's spotdl's default, so Crate always replaces it with the order above.
 
 ```json
 "audio_providers": ["youtube-music", "piped", "soundcloud"]

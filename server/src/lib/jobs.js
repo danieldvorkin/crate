@@ -57,7 +57,8 @@ class JobManager extends EventEmitter {
     this.setMaxListeners(50);
     for (const job of this.#store.read([])) {
       // A waiting automatic retry hasn't started, so it survives a restart; anything else in flight is interrupted.
-      if (job.status === 'running' || (job.status === 'queued' && !job.notBefore)) {
+      // Hosted jobs can't wait it out: their temp folder is wiped on start.
+      if (job.status === 'running' || (job.status === 'queued' && (!job.notBefore || job.tempRoot))) {
         job.status = 'failed';
         job.error = 'Interrupted by a server restart. Retry to pick up where it left off.';
         job.finishedAt = job.finishedAt || new Date().toISOString();
