@@ -1,7 +1,7 @@
 // Failures a source causes on purpose: removed, private, region- or age-locked,
 // a bot wall, or no source has the track at all. Retrying won't change the answer.
 const BLOCKED =
-  /video unavailable|this (video|track) is (not|no longer) available|private video|has been removed|copyright|in your country|confirm your age|age.restricted|members.only|drm protected|not a bot|no results found/i;
+  /video unavailable|this (video|track) is (not|no longer) available|private video|has been removed|copyright|in your country|confirm your age|age.restricted|members.only|drm protected|not a bot|premium members|content isn.t available|no results found/i;
 
 // Waits before each automatic pass at a job's leftovers: 1, 5, then 15 minutes.
 export const AUTO_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000];

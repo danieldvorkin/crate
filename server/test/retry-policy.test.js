@@ -28,6 +28,8 @@ test('failures blocked by design are not retryable', () => {
     'Sign in to confirm your age',
     'Sign in to confirm you’re not a bot',
     'Join this channel to get access to members-only content',
+    'This video is only available to Music Premium members',
+    "Video unavailable. This content isn't available.",
     'LookupError: No results found for song: Rossi. - Home',
   ]) {
     assert.equal(isRetryable(e), false, e);

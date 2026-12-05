@@ -90,7 +90,7 @@ class JobManager extends EventEmitter {
     return { ...job, tracks: job.tracks.map(({ raw, ...t }) => t) };
   }
 
-  create({ tracks, source, folder = '', settings = getSettings(), autoRetry = 0, notBefore = null }) {
+  create({ tracks, source, folder = '', settings = getSettings(), autoRetry = 0, notBefore = null, retryOf = null }) {
     if (!Array.isArray(tracks) || tracks.length === 0) {
       throw Object.assign(new Error('Pick at least one track.'), { status: 400 });
     }
@@ -117,6 +117,7 @@ class JobManager extends EventEmitter {
       status: 'queued',
       autoRetry, // which automatic pass this is (0 = started by a person)
       notBefore, // epoch ms; the queue holds the job until then
+      retryOf, // the job an automatic retry came from
       title: jobTitle(source, tracks),
       source: source || null,
       destination,
@@ -174,6 +175,8 @@ class JobManager extends EventEmitter {
     if (!job) return null;
     const tracks = job.tracks.filter((t) => t.status !== 'done' && t.status !== 'skipped');
     if (!tracks.length) throw Object.assign(new Error('Everything in this job already downloaded.'), { status: 400 });
+    // A person retrying now replaces the automatic retry still waiting for this job.
+    for (const j of [...this.#jobs.values()]) if (j.status === 'queued' && j.retryOf === id) this.remove(j.id);
     return this.#requeue(job, tracks);
   }
 
@@ -200,7 +203,7 @@ class JobManager extends EventEmitter {
       message: `Retrying ${plan.tracks.length} track(s) automatically in ${minutes} min (round ${plan.round} of ${AUTO_RETRY_DELAYS_MS.length}).`,
       at: new Date().toISOString(),
     });
-    this.#requeue(job, plan.tracks, { autoRetry: plan.round, notBefore: Date.now() + plan.delayMs });
+    this.#requeue(job, plan.tracks, { autoRetry: plan.round, notBefore: Date.now() + plan.delayMs, retryOf: job.id });
   }
 
   remove(id) {
@@ -332,7 +335,8 @@ class JobManager extends EventEmitter {
         const root = event.root || event.error;
         t.error = humanError(root, event.error);
         t.errorDetail = (event.chain || [event.error]).join('\n  ← ');
-        t.retryable = isRetryable(t.errorDetail);
+        // Each in-job pass reports its own failure; one random failure is enough to try again later.
+        t.retryable = t.retryable === true || isRetryable(t.errorDetail);
         job.logs.push({ level: 'ERROR', message: `${trackTitle(t)}: ${root}`, at: new Date().toISOString() });
         return;
       }
