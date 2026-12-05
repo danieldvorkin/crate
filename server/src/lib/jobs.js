@@ -5,6 +5,7 @@ import path from 'node:path';
 import { HOSTED, JOBS_TMP, JOB_TTL_MS } from '../config.js';
 import { safeResolve } from './library.js';
 import { runWorker } from './python.js';
+import { AUTO_RETRY_DELAYS_MS, autoRetryPlan, isRetryable } from './retry-policy.js';
 import { getSettings, toDownloaderSettings } from './settings.js';
 import { JsonStore } from './store.js';
 
@@ -49,6 +50,7 @@ class JobManager extends EventEmitter {
   #active = null; // { job, child }
   #pendingNotify = new Map(); // jobId -> timer
   #sweepTimer = null;
+  #wakeTimer = null; // fires when the next waiting auto-retry is due
 
   constructor() {
     super();
@@ -88,7 +90,7 @@ class JobManager extends EventEmitter {
     return { ...job, tracks: job.tracks.map(({ raw, ...t }) => t) };
   }
 
-  create({ tracks, source, folder = '', settings = getSettings() }) {
+  create({ tracks, source, folder = '', settings = getSettings(), autoRetry = 0, notBefore = null }) {
     if (!Array.isArray(tracks) || tracks.length === 0) {
       throw Object.assign(new Error('Pick at least one track.'), { status: 400 });
     }
@@ -113,6 +115,8 @@ class JobManager extends EventEmitter {
       startedAt: null,
       finishedAt: null,
       status: 'queued',
+      autoRetry, // which automatic pass this is (0 = started by a person)
+      notBefore, // epoch ms; the queue holds the job until then
       title: jobTitle(source, tracks),
       source: source || null,
       destination,
@@ -130,7 +134,7 @@ class JobManager extends EventEmitter {
         duration: t.duration || null,
         status: 'pending',
         progress: 0,
-        message: 'Queued',
+        message: notBefore ? 'Waiting to retry' : 'Queued',
         path: null,
         error: null,
         raw: t.raw || null,
@@ -170,12 +174,33 @@ class JobManager extends EventEmitter {
     if (!job) return null;
     const tracks = job.tracks.filter((t) => t.status !== 'done' && t.status !== 'skipped');
     if (!tracks.length) throw Object.assign(new Error('Everything in this job already downloaded.'), { status: 400 });
+    return this.#requeue(job, tracks);
+  }
+
+  #requeue(job, tracks, extra = {}) {
     return this.create({
       tracks,
       source: job.source,
       folder: job.folder ?? '',
       settings: { ...getSettings(), format: job.options.format, bitrate: job.options.bitrate },
+      ...extra,
     });
+  }
+
+  /**
+   * Queue another pass, after a wait, for tracks that failed for a transient reason.
+   * shortcut: a server restart still marks waiting retries "Interrupted"; persist notBefore across restarts if that bites.
+   */
+  #autoRetry(job) {
+    const plan = autoRetryPlan(job);
+    if (!plan) return;
+    const minutes = Math.round(plan.delayMs / 60_000);
+    job.logs.push({
+      level: 'WARNING',
+      message: `Retrying ${plan.tracks.length} track(s) automatically in ${minutes} min (round ${plan.round} of ${AUTO_RETRY_DELAYS_MS.length}).`,
+      at: new Date().toISOString(),
+    });
+    this.#requeue(job, plan.tracks, { autoRetry: plan.round, notBefore: Date.now() + plan.delayMs });
   }
 
   remove(id) {
@@ -227,9 +252,16 @@ class JobManager extends EventEmitter {
 
   #pump() {
     if (this.#active) return;
-    const next = [...this.#jobs.values()].find((j) => j.status === 'queued');
-    if (!next) return;
-    this.#run(next);
+    const now = Date.now();
+    const queued = [...this.#jobs.values()].filter((j) => j.status === 'queued');
+    const next = queued.find((j) => !j.notBefore || j.notBefore <= now);
+    if (next) return this.#run(next);
+    const wake = Math.min(...queued.map((j) => j.notBefore)); // only waiting auto-retries are left
+    if (Number.isFinite(wake)) {
+      clearTimeout(this.#wakeTimer);
+      this.#wakeTimer = setTimeout(() => this.#pump(), wake - now);
+      this.#wakeTimer.unref?.();
+    }
   }
 
   #run(job) {
@@ -300,6 +332,7 @@ class JobManager extends EventEmitter {
         const root = event.root || event.error;
         t.error = humanError(root, event.error);
         t.errorDetail = (event.chain || [event.error]).join('\n  ← ');
+        t.retryable = isRetryable(t.errorDetail);
         job.logs.push({ level: 'ERROR', message: `${trackTitle(t)}: ${root}`, at: new Date().toISOString() });
         return;
       }
@@ -342,6 +375,7 @@ class JobManager extends EventEmitter {
     }
     this.#recount(job);
     this.#active = null;
+    if (status !== 'cancelled') this.#autoRetry(job);
     this.#notify(job, true);
     this.#pump();
   }
@@ -396,7 +430,7 @@ function humanMessage(m) {
 function humanError(root, outer = '') {
   const e = `${root || ''} ${outer || ''}`;
   if (!e.trim()) return null;
-  if (/No results found/i.test(e)) return 'No match found on YouTube Music.';
+  if (/No results found/i.test(e)) return 'No match found on any audio source.';
   if (/Sign in to confirm|not a bot|bot check|cookies/i.test(e)) {
     return 'YouTube is blocking this server’s IP address (bot check). Add a YouTube cookies file in Settings → YouTube Music cookies.';
   }

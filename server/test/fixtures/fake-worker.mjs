@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// Stands in for Python + worker.py in tests. "status" reports a working engine;
+// "download" settles each track by the last segment of its url: ok, transient or blocked.
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const args = process.argv.slice(2);
+const FAILURES = {
+  transient: 'TimeoutError: The read operation timed out',
+  blocked: 'DownloadError: ERROR: [youtube] abc: Video unavailable',
+};
+
+if (args.includes('status')) out({ type: 'status', python: '3.12', spotdl: 'fake' });
+
+if (args.includes('download')) {
+  let input = '';
+  process.stdin.on('data', (c) => (input += c));
+  process.stdin.on('end', () => {
+    for (const { url } of JSON.parse(input).songs) {
+      const kind = url.split('/').pop().replace(/\d+$/, '');
+      if (FAILURES[kind]) {
+        const chain = ['AudioProviderError: YT-DLP download error', FAILURES[kind]];
+        out({ type: 'song_error', url, error: chain[0], root: chain[1], chain });
+        out({ type: 'progress', url, message: 'Error', progress: 0 });
+      } else {
+        out({ type: 'progress', url, message: 'Done', progress: 100, path: `/tmp/${kind}.mp3` });
+      }
+    }
+    out({ type: 'done', results: [], errors: [] });
+  });
+}
