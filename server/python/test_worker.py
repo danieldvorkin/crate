@@ -110,5 +110,18 @@ class DownloadRetries(unittest.TestCase):
         self.assertEqual(d.audio_providers, ["youtube-music", "piped"])
 
 
+class DefaultSources(unittest.TestCase):
+    def sources(self, user_config):
+        with mock.patch("spotdl.utils.config.get_config", return_value=user_config):
+            return worker.load_spotdl_config()["audio_providers"]
+
+    def test_spotdl_default_gets_the_fallback_chain(self):
+        self.assertEqual(self.sources({}), ["youtube-music", "piped", "soundcloud"])
+        self.assertEqual(self.sources({"audio_providers": ["youtube-music"]}), ["youtube-music", "piped", "soundcloud"])
+
+    def test_a_chosen_order_is_kept(self):
+        self.assertEqual(self.sources({"audio_providers": ["soundcloud", "youtube-music"]}), ["soundcloud", "youtube-music"])
+
+
 if __name__ == "__main__":
     unittest.main()

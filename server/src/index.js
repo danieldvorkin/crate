@@ -3,6 +3,7 @@ import path from 'node:path';
 import express from 'express';
 import { CLIENT_DIST, HOST, HOSTED, PORT } from './config.js';
 import { requireAuth } from './lib/auth.js';
+import { jobs } from './lib/jobs.js';
 import { detectEngine } from './lib/python.js';
 import { queryWorker } from './lib/query-worker.js';
 import { getSettings } from './lib/settings.js';
@@ -62,6 +63,7 @@ if (HOST !== '127.0.0.1' && HOST !== 'localhost' && !HOSTED && !process.env.CRAT
 
 const server = app.listen(PORT, HOST, async () => {
   const engine = await detectEngine();
+  jobs.resume();
   const settings = getSettings();
   console.log(`\n  Crate server  →  http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}${HOSTED ? '  (hosted mode: password required)' : ''}`);
   console.log(`  Library       →  ${settings.libraryDir}`);

@@ -26,6 +26,10 @@ import traceback as tb
 
 _lock = threading.Lock()
 
+# spotdl's default is YouTube Music alone. Crate falls back to the same uploads through
+# Piped, then SoundCloud, unless the user's spotdl config picks its own order.
+DEFAULT_SOURCES = ["youtube-music", "piped", "soundcloud"]
+
 
 def emit(obj):
     with _lock:
@@ -71,6 +75,9 @@ def load_spotdl_config():
         pass
     except Exception as exc:  # corrupt config shouldn't kill us
         emit({"type": "log", "level": "WARNING", "message": f"Could not read spotdl config: {exc}"})
+
+    if config.get("audio_providers") in (None, ["youtube-music"]):
+        config["audio_providers"] = list(DEFAULT_SOURCES)
 
     # Hosted deployments pass credentials as environment variables instead.
     if os.environ.get("SPOTIFY_CLIENT_ID") and os.environ.get("SPOTIFY_CLIENT_SECRET"):
