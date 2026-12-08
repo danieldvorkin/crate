@@ -9,11 +9,14 @@ import archiver from 'archiver';
  */
 
 function safeName(name) {
-  return String(name || 'crate')
-    .replace(/[/\\:*?"<>|]/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120);
+  return (
+    String(name || '')
+      .replace(/[/\\:*?"<>|]/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^\.+/, '') // no ".." zip entries, no hidden files
+      .slice(0, 120) || 'crate'
+  );
 }
 
 export function sendFile(res, file) {

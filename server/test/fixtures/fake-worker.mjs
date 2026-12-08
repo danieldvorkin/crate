@@ -10,6 +10,17 @@ const FAILURES = {
 
 if (args.includes('status')) out({ type: 'status', python: '3.12', spotdl: 'fake' });
 
+// "serve": answers ping, never answers anything else; FAKE_SERVE_CRASH makes it die before it's ready.
+if (args.includes('serve')) {
+  if (process.env.FAKE_SERVE_CRASH) process.exit(3);
+  out({ type: 'ready' });
+  const { createInterface } = await import('node:readline');
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const req = JSON.parse(line);
+    if (req.cmd === 'ping') out({ type: 'pong', id: req.id });
+  });
+}
+
 if (args.includes('download')) {
   let input = '';
   process.stdin.on('data', (c) => (input += c));

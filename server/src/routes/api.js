@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
-import { BITRATES, CAPABILITIES, COOKIES_FILE, FORMATS } from '../config.js';
+import { AUDIO_EXTENSIONS, BITRATES, CAPABILITIES, COOKIES_FILE, FORMATS } from '../config.js';
 import { authRequired, login, logout } from '../lib/auth.js';
 import { sendFile, sendZip } from '../lib/downloads.js';
 import { jobs } from '../lib/jobs.js';
@@ -187,7 +187,8 @@ router.get('/jobs/:id/download', (req, res) => {
   const files = job.tracks.filter((t) => t.path && (t.status === 'done' || t.status === 'skipped')).map((t) => t.path);
   if (!files.length) return res.status(404).json({ error: 'Nothing finished in this job yet.' });
   if (files.length === 1) return sendFile(res, files[0]);
-  const folder = path.relative(getSettings().libraryDir, job.destination) || path.basename(job.destination);
+  // The "Save to" choice; hosted destinations live outside the library, so a relative path would be "../../tmp/…".
+  const folder = job.folder || (job.tempRoot ? job.title : path.basename(getSettings().libraryDir));
   sendZip(res, { zipName: job.title, folder, entries: files.map((file) => ({ file })) });
 });
 
@@ -266,7 +267,8 @@ router.get(
     const file = safeResolve(String(req.query.path || ''));
     const cover = await coverFor(file);
     if (!cover) return res.status(404).end();
-    res.set('Content-Type', cover.format);
+    // A tag can claim any MIME type (text/html included); only serve it as an image.
+    res.set('Content-Type', /^image\/(jpe?g|png|webp|gif)$/i.test(cover.format) ? cover.format : 'image/jpeg');
     res.set('Cache-Control', 'private, max-age=86400');
     res.send(Buffer.from(cover.data));
   }),
@@ -274,6 +276,7 @@ router.get(
 
 router.get('/library/stream', (req, res) => {
   const file = safeResolve(String(req.query.path || ''));
+  if (!AUDIO_EXTENSIONS.has(path.extname(file).toLowerCase())) return res.status(403).json({ error: 'Not a track.' }); // never render an .html/.svg inline
   if (!fs.existsSync(file)) return res.status(404).json({ error: 'That file is gone.' });
   res.sendFile(file, { acceptRanges: true, cacheControl: false, dotfiles: 'deny' });
 });

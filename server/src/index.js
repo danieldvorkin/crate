@@ -15,6 +15,7 @@ const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1); // Fly / Railway / nginx terminate TLS in front of us
 app.use(express.json({ limit: '5mb' }));
+app.use((_req, res, next) => (res.set('X-Content-Type-Options', 'nosniff'), next()));
 
 app.use('/api', localOriginGuard, requireAuth, api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'No such endpoint.' }));
@@ -38,12 +39,12 @@ function localOriginGuard(req, res, next) {
   if (!['localhost', '127.0.0.1', '::1'].includes(host)) {
     return res.status(403).json({ error: 'Crate only answers to localhost when it isn’t running in hosted mode.' });
   }
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    const site = req.headers['sec-fetch-site'];
-    const origin = req.headers.origin;
-    const crossSite = site === 'cross-site' || (origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin));
-    if (crossSite) return res.status(403).json({ error: 'Cross-site requests aren’t allowed.' });
-  }
+  // Any method: another site has no business embedding or navigating to the API.
+  const origin = req.headers.origin;
+  const crossSite =
+    req.headers['sec-fetch-site'] === 'cross-site' ||
+    (req.method !== 'GET' && req.method !== 'HEAD' && origin && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin));
+  if (crossSite) return res.status(403).json({ error: 'Cross-site requests aren’t allowed.' });
   next();
 }
 

@@ -100,9 +100,13 @@ export default function Search() {
   async function download(tracks, source) {
     if (!tracks.length) return;
     try {
-      const job = await create({ tracks, source, folder: activeFolder, format: activeFormat });
+      // The server takes 500 tracks per job; bigger playlists go in as several jobs.
+      let queued = 0;
+      for (let i = 0; i < tracks.length; i += 500) {
+        queued += (await create({ tracks: tracks.slice(i, i + 500), source, folder: activeFolder, format: activeFormat })).tracks.length;
+      }
       const where = activeFolder || 'the library root';
-      toast(hosted ? `Queued ${plural(job.tracks.length, 'track')} — saves to this device when done` : `Queued ${plural(job.tracks.length, 'track')} → ${where}`, {
+      toast(hosted ? `Queued ${plural(queued, 'track')} — saves to this device when done` : `Queued ${plural(queued, 'track')} → ${where}`, {
         action: { to: '/queue', label: 'View queue' },
       });
     } catch (err) {
