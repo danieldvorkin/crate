@@ -414,7 +414,11 @@ class JobManager extends EventEmitter {
   #trimHistory() {
     const finished = [...this.#jobs.values()].filter((j) => ['done', 'failed', 'cancelled'].includes(j.status));
     const excess = this.#jobs.size - HISTORY_LIMIT;
-    for (let i = 0; i < excess && i < finished.length; i++) this.#jobs.delete(finished[i].id);
+    for (let i = 0; i < excess && i < finished.length; i++) {
+      this.#cleanupFiles(finished[i]); // the sweep only sees jobs still in the map
+      this.#jobs.delete(finished[i].id);
+      this.emit('removed', finished[i].id);
+    }
   }
 }
 

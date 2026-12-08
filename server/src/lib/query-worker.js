@@ -39,6 +39,13 @@ class QueryWorker {
       child.kill('SIGKILL');
     }
     this.#ready = null;
+    // Whatever was waiting on the old process will never hear back; fail it now rather than
+    // let its own timeout fire later and kill the fresh process.
+    for (const { reject, timer } of this.#pending.values()) {
+      clearTimeout(timer);
+      reject(new Error('The search engine restarted. Try again.'));
+    }
+    this.#pending.clear();
   }
 
   #start() {
@@ -70,7 +77,8 @@ class QueryWorker {
           res(msg);
         }
       });
-      child.on('exit', () => {
+      child.on('exit', (code) => {
+        reject(new Error(`The search engine stopped (exit ${code}) before it was ready.`)); // no-op once ready
         // Fail everything in flight; the next request will respawn.
         for (const { reject: rej, timer } of this.#pending.values()) {
           clearTimeout(timer);
